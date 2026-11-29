@@ -12,7 +12,9 @@ import {
   Power,
 } from 'lucide-react'
 import {
+  describeModelConfigError,
   llmConfigs,
+  withModelConfigContext,
   type EffectiveConfig,
   type LlmConfig,
   type LlmConfigPayload,
@@ -166,6 +168,7 @@ export default function LlmConfigPanel() {
   }
 
   const handleTestDraft = async () => {
+    const draftContext = { base_url: form.base_url, model: form.model }
     setTesting(true)
     setTestResult(null)
     setFormError('')
@@ -173,7 +176,13 @@ export default function LlmConfigPanel() {
       if (editing && !form.api_key.trim()) {
         // 没输入新密钥时，直接测试已保存的配置
         const result = await llmConfigs.test(editing.id)
-        setTestResult(result)
+        const savedContext = { base_url: editing.base_url, model: editing.model }
+        setTestResult({
+          ok: result.ok,
+          message: result.ok
+            ? result.message
+            : withModelConfigContext(result.message, savedContext),
+        })
       } else {
         const result = await llmConfigs.testDraft({
           provider: form.provider,
@@ -181,10 +190,15 @@ export default function LlmConfigPanel() {
           model: form.model.trim(),
           api_key: form.api_key.trim(),
         })
-        setTestResult(result)
+        setTestResult({
+          ok: result.ok,
+          message: result.ok
+            ? result.message
+            : withModelConfigContext(result.message, draftContext),
+        })
       }
     } catch (error: any) {
-      setTestResult({ ok: false, message: error?.message || '测试失败' })
+      setTestResult({ ok: false, message: describeModelConfigError(error, draftContext) })
     } finally {
       setTesting(false)
     }
@@ -207,7 +221,9 @@ export default function LlmConfigPanel() {
         message: editing ? '配置已更新，运行时已切换（无需重启）' : '配置已创建并生效',
       })
     } catch (error: any) {
-      setFormError(error?.message || '保存失败')
+      setFormError(
+        describeModelConfigError(error, { base_url: form.base_url, model: form.model })
+      )
     } finally {
       setSaving(false)
     }
@@ -229,16 +245,19 @@ export default function LlmConfigPanel() {
   }
 
   const handleTestSaved = async (config: LlmConfig) => {
+    const context = { base_url: config.base_url, model: config.model }
     setBusyId(config.id)
     try {
       const result = await llmConfigs.test(config.id)
       await loadAll()
       addToast({
         type: result.ok ? 'success' : 'error',
-        message: result.ok ? `连接正常：${result.message}` : `连接失败：${result.message}`,
+        message: result.ok
+          ? `连接正常：${result.message}`
+          : `连接失败：${withModelConfigContext(result.message, context)}`,
       })
     } catch (error: any) {
-      addToast({ type: 'error', message: error?.message || '测试失败' })
+      addToast({ type: 'error', message: describeModelConfigError(error, context) })
     } finally {
       setBusyId(null)
     }

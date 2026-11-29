@@ -635,6 +635,27 @@ async def test_connection(
     timeout = timeout or settings.LLM_CONFIG_TEST_TIMEOUT
     headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
 
+    def with_context(message: str) -> str:
+        """把用户能对照修改的两个字段带进提示；绝不拼接 API Key。"""
+        return f"{message}（端点：{base_url}，模型：{model}）"
+
+    def upstream_detail(response: Any) -> str:
+        """尽量保留上游原始错误体，便于区分 Key / 路径 / 模型名问题。"""
+        try:
+            body = response.json()
+        except Exception:  # noqa: BLE001 - 假响应/非 JSON 正文常见
+            try:
+                body = json.loads(getattr(response, "text", "") or "")
+            except Exception:  # noqa: BLE001
+                return (getattr(response, "text", "") or "")[:200]
+        if isinstance(body, dict):
+            err = body.get("error")
+            if isinstance(err, dict) and err.get("message"):
+                return str(err["message"])
+            if body.get("message"):
+                return str(body["message"])
+        return ""
+
     try:
         async with httpx.AsyncClient(timeout=timeout, trust_env=False) as client:
             probe = await client.get(f"{base_url}/models", headers=headers)
@@ -643,7 +664,11 @@ async def test_connection(
 
             # /models 不可用（部分网关不实现）时，用最小对话请求兜底验证
             if probe.status_code in (401, 403):
-                return False, "认证失败：API Key 无效或没有访问权限"
+                detail = upstream_detail(probe)
+                return False, with_context(
+                    f"认证失败：API Key 无效或已过期（上游 {probe.status_code}）"
+                    + (f"：{detail}" if detail else "")
+                )
 
             chat = await client.post(
                 f"{base_url}/chat/completions",
@@ -658,24 +683,27 @@ async def test_connection(
             if chat.status_code < 400:
                 return True, "连接正常（已通过最小对话请求验证）"
 
-            detail = ""
-            try:
-                body = chat.json()
-                detail = str(body.get("error", {}).get("message") or body.get("message") or "")
-            except Exception:  # noqa: BLE001
-                detail = chat.text[:200]
+            detail = upstream_detail(chat)
 
             if chat.status_code in (401, 403):
-                return False, "认证失败：API Key 无效或没有访问权限"
+                return False, with_context(
+                    f"认证失败：API Key 无效或已过期（上游 {chat.status_code}）"
+                    + (f"：{detail}" if detail else "")
+                )
             if chat.status_code == 404:
-                return False, "路径不存在：端点通常需要以 /v1 结尾"
+                return False, with_context(
+                    f"路径不存在：请检查 Base URL 是否以 /v1 结尾，或模型「{model}」是否存在"
+                    + (f"：{detail}" if detail else "")
+                )
             if chat.status_code == 400 and "model" in detail.lower():
-                return False, f"模型不可用：{detail or model}"
-            return False, f"端点返回 {chat.status_code}：{detail or '请检查配置'}"
+                return False, with_context(f"模型不可用：{detail or model}")
+            return False, with_context(
+                f"端点返回 {chat.status_code}：{detail or '请检查配置'}"
+            )
 
     except Exception as exc:  # noqa: BLE001 - 需要翻译成用户可读提示
         logger.info("连接测试失败 base_url=%s err=%r", base_url, exc)
-        return False, humanize_provider_error(exc)
+        return False, with_context(humanize_provider_error(exc))
 
 
 def humanize_provider_error(exc: Exception) -> str:
