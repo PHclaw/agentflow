@@ -93,6 +93,65 @@ function describeErrorEntry(entry: any): string {
   }
 }
 
+type ModelConfigContext = { base_url?: string; model?: string }
+
+function modelConfigSuffix(context: ModelConfigContext): string {
+  const endpoint = context.base_url?.trim() || '（未填写端点）'
+  const model = context.model?.trim() || '（未填写模型）'
+  return `端点：${endpoint}；模型：${model}`
+}
+
+/** 给连接测试返回的 ok=false 消息补上可对照修改的字段；后端已带则不重复。 */
+export function withModelConfigContext(message: string, context: ModelConfigContext): string {
+  return message.includes('端点：') ? message : `${message}（${modelConfigSuffix(context)}）`
+}
+
+/**
+ * 模型配置保存/测试的失败提示分类。
+ *
+ * 后端 /llm-configs/test 把上游 401/404 翻译成 ok=false 的消息（HTTP 200），
+ * 保存接口则以 4xx 抛出 ApiError。两条路径共用这里，避免只显示「请求失败」。
+ * 本站登录态过期也是 401，不能误报成「上游 Key 无效」。
+ */
+export function describeModelConfigError(error: unknown, context: ModelConfigContext): string {
+  const err = error as { message?: string; status?: number; data?: any } | null | undefined
+  const raw = err?.message?.trim() || (error ? String(error) : '请求失败')
+  const status = err?.status ?? 0
+  const data = err?.data
+
+  const upstream = (() => {
+    if (!data || typeof data !== 'object') return ''
+    if (typeof data.detail === 'string') return data.detail
+    if (Array.isArray(data.detail)) return data.detail.map(describeErrorEntry).join('；')
+    const e = data.error
+    if (typeof e === 'string') return e
+    if (e && typeof e === 'object' && typeof e.message === 'string') return e.message
+    if (typeof data.message === 'string') return data.message
+    return ''
+  })()
+  const detail = upstream ? `：${upstream}` : ''
+  const lowered = `${raw} ${upstream}`.toLowerCase()
+
+  if (raw.includes('未登录') || raw.includes('登录已过期')) return raw
+
+  if (status === 401 || status === 403) {
+    return `API Key 无效或已过期，请检查以 sk- 开头的令牌（${modelConfigSuffix(context)}）${detail}`
+  }
+  if (status === 404) {
+    return `端点返回 404：请检查 Base URL 是否以 /v1 结尾，或模型名是否存在（${modelConfigSuffix(context)}）${detail}`
+  }
+  if (
+    status === 0 &&
+    /failed to fetch|networkerror|load failed|timeout|timed out|econnrefused|connection refused/i.test(lowered)
+  ) {
+    return `无法连接到 ${context.base_url?.trim() || '（未填写端点）'}，请检查服务器是否能访问该端点（模型：${context.model?.trim() || '（未填写模型）'}）${detail}`
+  }
+  if (/timeout|timed out|econnrefused|connection refused|无法连接|连接超时/i.test(lowered)) {
+    return `连接失败：请检查服务器是否能访问 ${context.base_url?.trim() || '（未填写端点）'}（模型：${context.model?.trim() || '（未填写模型）'}）${detail}`
+  }
+  return `${raw}（${modelConfigSuffix(context)}）${detail}`
+}
+
 class ApiClient {
   private token: string | null = null
 

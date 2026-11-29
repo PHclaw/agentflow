@@ -296,7 +296,7 @@ class TestHotSwap:
 
         monkeypatch.setattr(adapters, "clear_client_cache", lambda: cleared.append(1))
 
-        a = await make_config(async_db, alias="A")
+        await make_config(async_db, alias="A")
         await svc.ensure_fresh(async_db, force=True)
         assert cleared, "首次加载生效配置时应清理客户端缓存"
 
@@ -386,6 +386,62 @@ class TestConnectionTest:
         ok, message = await svc.test_connection(base_url="https://x/v1", api_key="bad", model="m")
         assert ok is False
         assert "认证失败" in message
+        assert "上游 401" in message
+        assert "Invalid API key" in message
+        assert "https://x/v1" in message
+        assert "模型：m" in message
+
+    @pytest.mark.asyncio
+    async def test_404_message_mentions_base_url_and_model(self, monkeypatch):
+        class ModelsMissing:
+            status_code = 404
+            text = "not found"
+
+        class ChatMissing:
+            status_code = 404
+            text = '{"error":{"message":"model not found"}}'
+
+        class FakeClient:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *args):
+                return False
+
+            async def get(self, url, headers=None):
+                return ModelsMissing()
+
+            async def post(self, *args, **kwargs):
+                return ChatMissing()
+
+        monkeypatch.setattr(svc.httpx, "AsyncClient", lambda **kwargs: FakeClient())
+
+        ok, message = await svc.test_connection(base_url="https://x/v1", api_key="k", model="m")
+        assert ok is False
+        assert "/v1" in message
+        assert "模型：m" in message
+        assert "https://x/v1" in message
+        assert "model not found" in message
+
+    @pytest.mark.asyncio
+    async def test_timeout_message_mentions_endpoint(self, monkeypatch):
+        class FakeClient:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *args):
+                return False
+
+            async def get(self, url, headers=None):
+                raise httpx.TimeoutException("timed out")
+
+        monkeypatch.setattr(svc.httpx, "AsyncClient", lambda **kwargs: FakeClient())
+
+        ok, message = await svc.test_connection(base_url="https://x/v1", api_key="k", model="m")
+        assert ok is False
+        assert "超时" in message
+        assert "https://x/v1" in message
+        assert "模型：m" in message
 
     @pytest.mark.asyncio
     async def test_falls_back_to_chat_when_models_missing(self, monkeypatch):
