@@ -295,7 +295,7 @@ agentflow/
 │       ├── components/ # UI 组件库、布局、工作流节点
 │       ├── stores/     # Zustand
 │       └── services/   # API 客户端
-├── skills/             # 技能目录（仓库内仅含说明文件，技能按需安装）
+├── skills/             # 28 个内置技能目录（含社区技能，许可见 THIRD_PARTY_NOTICES.md）
 ├── static/             # 运行时产物挂载点（头像 / 生成文件）
 ├── docs/               # 文档
 ├── assets/             # README 用的 banner / 截图 / GIF / 视频
