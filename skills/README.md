@@ -12,21 +12,41 @@ skills/<slug>/
 
 ## 已整合 Skill
 
+全量清单（28 个顶层技能目录，按 id 排序；名称取自 `SKILL.md`，未声明 name 的按目录名展示）：
+
 | id | 名称 |
 |----|------|
-| excel | Excel 表格助手 |
-| pdf | PDF 处理助手 |
-| ppt-generation | PPT 生成助手 |
-| meeting-minutes | 会议纪要助手 |
-| statistical-analyst | 统计分析助手 |
 | academic-search | 学术文献检索 |
-| lit-review-notes | 文献速读笔记 |
-| clinical-case-report | 临床病例报告 |
+| algorithmic-art | 算法生成艺术 |
 | api-doc-writer | API 文档助手 |
+| brainstorming | 头脑风暴 |
+| brand-guidelines | 品牌规范应用 |
+| canvas-design | 海报与视觉设计 |
+| chart-visualization | chart-visualization |
+| clinical-case-report | 临床病例报告 |
 | contract-summary | 合同条款摘要 |
+| doc-coauthoring | 文档协同撰写 |
+| excel | Excel表格助手 |
+| frontend-design | 前端界面设计 |
+| frontend-slides-main | frontend-slides |
+| html-ppt-skill-main | html-ppt |
+| internal-comms | 企业内部沟通稿 |
+| lit-review-notes | 文献速读笔记 |
+| mcp-builder | MCP 服务构建器 |
+| meeting-minutes | 会议纪要助手 |
+| pdf | PDF处理助手 |
+| ppt-generation | PPT助手 |
+| ppt-master | PPT Master |
+| skill-creator | 技能创建器 |
+| statistical-analyst | 统计分析助手 |
+| systematic-debugging | 系统化调试法 |
+| test-driven-development | 测试驱动开发 |
+| web-artifacts-builder | Web 制品构建器 |
+| webapp-testing | Web 应用测试 |
+| writing-plans | 任务计划撰写 |
 
-> 这里只列出常用的一批；实际可用数量以运行时扫描结果为准（服务启动时扫盘加载，
-> `GET /api/v1/skills/plaza` 返回全量）。
+> 实际可用数量以运行时扫描结果为准（服务启动时扫盘加载，`GET /api/v1/skills/plaza` 返回全量）。
+> 嵌套在插件内的 `SKILL.md`（如 `skills/frontend-slides-main/plugins/...`）不计入顶层目录。
 
 ## API
 
