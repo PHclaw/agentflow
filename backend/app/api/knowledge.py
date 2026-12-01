@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
 
 from app.api.auth import get_current_user_id
 
@@ -250,9 +251,13 @@ async def upload_document(
     if len(content) > settings.MAX_FILE_SIZE:
         raise HTTPException(400, f"文件过大，最大支持 {settings.MAX_FILE_SIZE // 1024 // 1024}MB")
 
-    # 先提取文本，解析不了就直接报错，不要把二进制当文本存进向量库
+    # 先提取文本，解析不了就直接报错，不要把二进制当文本存进向量库。
+    # PDF / Word 解析是同步 CPU 操作，必须丢进线程池，否则一份大文档就会
+    # 占住事件循环，期间所有用户的请求（含健康检查）都会一起卡住。
     try:
-        text_content = await extract_text(content, file_type, file.filename)
+        text_content = await run_in_threadpool(
+            extract_text, content, file_type, file.filename
+        )
     except ValueError as exc:
         raise HTTPException(400, detail=str(exc))
 
@@ -316,8 +321,11 @@ def _readable_index_error(exc: Exception) -> str:
     return f"{exc}"[:200]
 
 
-async def extract_text(content: bytes, file_type: str, filename: str) -> str:
-    """提取文件文本内容。
+def extract_text(content: bytes, file_type: str, filename: str) -> str:
+    """提取文件文本内容（同步函数，由调用方放进线程池执行）。
+
+    保持同步是为了让 `run_in_threadpool` 真正把 pypdf / python-docx 的
+    CPU 解析挪出事件循环；改成 async 只会在事件循环里跑得更久。
 
     解析失败必须显式报错：此前 PDF 走的是未安装的 PyPDF2，
     异常被 except 吞掉后 return content.decode(...) —— 相当于把 PDF 二进制
