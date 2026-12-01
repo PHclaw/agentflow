@@ -1,11 +1,19 @@
 """
 测试 knowledge API
 """
+import asyncio
+
 import pytest
 from httpx import AsyncClient
-from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.knowledge import extract_text
 from app.models.agent import KnowledgeBase
+
+
+def test_extract_text_is_sync_for_threadpool_offload():
+    """PDF/Word 解析必须能被 run_in_threadpool 挪出事件循环。"""
+    assert not asyncio.iscoroutinefunction(extract_text)
+    assert extract_text(b"hello", "txt", "a.txt") == "hello"
 
 
 class TestKnowledgeAPI:
@@ -236,11 +244,9 @@ class TestAgentFileUpload:
     async def test_upload_list_and_download(
         self, async_client, auth_headers, async_db, test_user, tmp_path, monkeypatch
     ):
-        import app.core.paths as paths_mod
 
         monkeypatch.setattr("app.core.paths.uploads_root", lambda: tmp_path / "up")
         from app.models.agent import Agent
-        from app.api import pi_agent as pi_api
 
         agent = Agent(
             id="upload-agent-001",
@@ -280,7 +286,6 @@ class TestAgentFileUpload:
     async def test_filename_traversal_is_neutralized(
         self, async_client, auth_headers, async_db, test_user, tmp_path, monkeypatch
     ):
-        import app.core.paths as paths_mod
 
         monkeypatch.setattr("app.core.paths.uploads_root", lambda: tmp_path / "up")
         from app.models.agent import Agent
@@ -310,7 +315,6 @@ class TestAgentFileUpload:
     async def test_same_name_does_not_overwrite(
         self, async_client, auth_headers, async_db, test_user, tmp_path, monkeypatch
     ):
-        import app.core.paths as paths_mod
 
         monkeypatch.setattr("app.core.paths.uploads_root", lambda: tmp_path / "up")
         from app.models.agent import Agent

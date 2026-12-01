@@ -19,6 +19,7 @@ from langchain_openai import ChatOpenAI
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
 
 from ..core.config import settings
 from ..core.paths import uploads_root
@@ -256,11 +257,14 @@ class KnowledgeService:
             # 获取或创建向量存储
             vector_store = await self._get_or_create_vector_store(kb_id)
             
-            # 添加到向量存储
+            # 添加到向量存储。Chroma 的 add_texts 会同步调用嵌入端点，
+            # 一次请求可能等几十秒；放在线程池里，避免占住事件循环。
             texts = [c.page_content for c in chunks]
             metadatas = [c.metadata for c in chunks]
-            vector_store.add_texts(texts=texts, metadatas=metadatas)
-            
+            await run_in_threadpool(
+                vector_store.add_texts, texts=texts, metadatas=metadatas
+            )
+
             # 保存向量存储
             await self._save_vector_store(kb_id, vector_store)
             
@@ -302,30 +306,35 @@ class KnowledgeService:
         
         vs_path = self._get_vector_store_path(kb_id)
         
+        # Chroma 构造会打开本地 SQLite 并可能加载索引，放到线程池里。
+        embedding_function = self._get_embeddings()
+
         # 检查持久化的向量存储
         if vs_path.exists() and (vs_path / "chroma.sqlite3").exists():
             try:
-                vector_store = Chroma(
+                vector_store = await run_in_threadpool(
+                    Chroma,
                     persist_directory=str(vs_path),
-                    embedding_function=self._get_embeddings()
+                    embedding_function=embedding_function,
                 )
                 _vector_stores[kb_id] = vector_store
                 return vector_store
             except Exception:
                 pass
-        
+
         # 创建新的向量存储
-        vector_store = Chroma(
+        vector_store = await run_in_threadpool(
+            Chroma,
             persist_directory=str(vs_path),
-            embedding_function=self._get_embeddings()
+            embedding_function=embedding_function,
         )
         _vector_stores[kb_id] = vector_store
         return vector_store
-    
+
     async def _save_vector_store(self, kb_id: str, vector_store: Chroma):
         """持久化向量存储"""
         try:
-            vector_store.persist()
+            await run_in_threadpool(vector_store.persist)
         except Exception:
             pass  # Chroma 会自动持久化
     
@@ -345,11 +354,12 @@ class KnowledgeService:
         try:
             vector_store = await self._get_or_create_vector_store(kb_id)
             
-            # 使用 similarity_search_with_relevance_scores
-            results = vector_store.similarity_search_with_relevance_scores(
+            # 检索内部会同步调用嵌入端点，同样丢进线程池。
+            results = await run_in_threadpool(
+                vector_store.similarity_search_with_relevance_scores,
                 query=query,
                 k=top_k,
-                filter=filter_metadata
+                filter=filter_metadata,
             )
             
             search_results = []
@@ -391,7 +401,9 @@ class KnowledgeService:
         
         try:
             vector_store = await self._get_or_create_vector_store(kb_id)
-            return vector_store.similarity_search(query, k=top_k)
+            return await run_in_threadpool(
+                vector_store.similarity_search, query, k=top_k
+            )
         except Exception:
             return []
     
@@ -567,23 +579,26 @@ class KnowledgeService:
             vs_path = self._get_vector_store_path(kb_id)
             import shutil
             if vs_path.exists():
-                shutil.rmtree(vs_path)
+                await run_in_threadpool(shutil.rmtree, vs_path, ignore_errors=True)
             return
         
         # 重建
         vector_store = await self._get_or_create_vector_store(kb_id)
-        
-        # 删除旧数据并重新添加
-        vector_store.delete_collection()
-        vector_store = Chroma(
+
+        # 删除旧数据并重新添加；每一步都是同步磁盘/嵌入 IO，统一 offload。
+        await run_in_threadpool(vector_store.delete_collection)
+        vector_store = await run_in_threadpool(
+            Chroma,
             persist_directory=str(self._get_vector_store_path(kb_id)),
-            embedding_function=self._get_embeddings()
+            embedding_function=self._get_embeddings(),
         )
-        
+
         texts = [c.content for c in chunks]
         metadatas = [json.loads(c.metadata) if c.metadata else {} for c in chunks]
-        
-        vector_store.add_texts(texts=texts, metadatas=metadatas)
+
+        await run_in_threadpool(
+            vector_store.add_texts, texts=texts, metadatas=metadatas
+        )
         await self._save_vector_store(kb_id, vector_store)
         _vector_stores[kb_id] = vector_store
     
