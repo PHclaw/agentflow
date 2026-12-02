@@ -1,6 +1,7 @@
 """
 认证 API — 数据库版本
 """
+import asyncio
 import logging
 from datetime import datetime, timedelta, timezone
 
@@ -218,9 +219,12 @@ async def register(request: RegisterRequest, db: AsyncSession = Depends(get_db))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
+    # bcrypt 是 CPU 密集操作（默认 cost 12），直接跑在事件循环里会让
+    # 登录/注册高峰期的所有请求一起排队。放到线程里执行。
+    password_hash = await asyncio.to_thread(get_password_hash, password)
     user = User(
         email=request.email,
-        password_hash=get_password_hash(password),
+        password_hash=password_hash,
         nickname=request.nickname or request.email.split("@")[0],
         # 只有真的过了验证码才标记为已验证；关闭校验时保持未验证语义
         is_verified=verified,
@@ -269,7 +273,9 @@ async def login(request: LoginRequest, db: AsyncSession = Depends(get_db)):
     user = await db.scalar(select(User).where(User.email == request.email))
     if not user:
         raise HTTPException(status_code=401, detail="邮箱或密码错误")
-    if not verify_password(request.password, user.password_hash):
+    if not await asyncio.to_thread(
+        verify_password, request.password, user.password_hash
+    ):
         raise HTTPException(status_code=401, detail="邮箱或密码错误")
 
     # 停用的账号不允许再登录。此前这里完全没有校验 ——
@@ -326,7 +332,9 @@ async def change_password(
     if not user:
         raise HTTPException(status_code=404, detail="账号不存在")
 
-    if not verify_password(request.old_password, user.password_hash):
+    if not await asyncio.to_thread(
+        verify_password, request.old_password, user.password_hash
+    ):
         raise HTTPException(status_code=400, detail="当前密码不正确")
 
     try:
@@ -334,10 +342,10 @@ async def change_password(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
-    if verify_password(new_password, user.password_hash):
+    if await asyncio.to_thread(verify_password, new_password, user.password_hash):
         raise HTTPException(status_code=400, detail="新密码不能与当前密码相同")
 
-    user.password_hash = get_password_hash(new_password)
+    user.password_hash = await asyncio.to_thread(get_password_hash, new_password)
     user.password_changed_at = datetime.now(timezone.utc)
     await db.commit()
 
