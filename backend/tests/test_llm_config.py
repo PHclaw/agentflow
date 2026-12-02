@@ -81,6 +81,27 @@ class TestValidation:
         )
         assert result["base_url"] == "https://api.deepseek.com/v1"
 
+    def test_opendesign_go_preset_validation(self):
+        result = svc.validate_payload(
+            alias="go",
+            provider="opendesign-go",
+            base_url="",
+            model="deepseek-v4.1-flash",
+            api_key="k",
+        )
+        assert result["provider"] == "opendesign-go"
+        assert result["base_url"] == "https://amr-link.open-design.ai/v1"
+
+        with pytest.raises(svc.ConfigValidationError) as exc:
+            svc.validate_payload(
+                alias="go",
+                provider="opendesign-go",
+                base_url="",
+                model="deepseek-v4.1-flash",
+                api_key="",
+            )
+        assert exc.value.field == "api_key"
+
     def test_empty_model(self):
         with pytest.raises(svc.ConfigValidationError) as exc:
             svc.validate_payload(
@@ -552,6 +573,12 @@ class TestProvidersCatalog:
         assert openai_entry["base_url"].startswith("http")
         # 来自 config/models.json 的建议模型
         assert any(m["name"] == "gpt-4o-mini" for m in openai_entry["models"])
+
+        go_entry = next(item for item in catalog if item["value"] == "opendesign-go")
+        assert go_entry["label"] == "OpenDesign Go"
+        assert go_entry["base_url"] == "https://amr-link.open-design.ai/v1"
+        assert go_entry["requires_key"] is True
+        assert any(m["name"] == "deepseek-v4.1-flash" for m in go_entry["models"])
 
 
 class TestSelectableModels:

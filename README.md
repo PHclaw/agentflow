@@ -269,7 +269,7 @@ cd frontend && npm install && npm run dev
 | 前端 | React 18 · TypeScript 5.3 · Vite 5 · ReactFlow 11 · Tailwind CSS 3 · Zustand 4 · react-router 6 |
 | 后端 | Python 3.11+ · FastAPI · SQLAlchemy 2.0（async）· Alembic · pydantic-settings |
 | 存储 | SQLite（默认，`aiosqlite`）· PostgreSQL + pgvector（可选）· Redis（可选） |
-| 模型 | 任意 OpenAI 兼容端点：OpenAI · Anthropic · DeepSeek · 通义 · Ollama … |
+| 模型 | 任意 OpenAI 兼容端点：OpenAI · Anthropic · DeepSeek · OpenDesign Go · 通义 · Ollama … |
 | 检索 | 向量嵌入可独立配置，与对话模型解耦 |
 | 部署 | Docker Compose（FastAPI + nginx）· 本地 venv / npm |
 | CI | GitHub Actions：ruff + pytest / tsc + vite build |

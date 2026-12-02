@@ -39,6 +39,14 @@
       "description": "DeepSeek Chat",
       "tags": [],
       "enabled": true
+    },
+    {
+      "name": "deepseek-v4.1-flash",
+      "display_name": "DeepSeek V4.1 Flash",
+      "provider": "opendesign-go",
+      "description": "OpenDesign Go 默认推荐模型",
+      "tags": [],
+      "enabled": true
     }
   ]
 }

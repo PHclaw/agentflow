@@ -51,6 +51,12 @@ PROVIDER_PRESETS: dict[str, dict[str, Any]] = {
         "requires_key": True,
         "hint": "DeepSeek 开放平台",
     },
+    "opendesign-go": {
+        "label": "OpenDesign Go",
+        "base_url": "https://amr-link.open-design.ai/v1",
+        "requires_key": True,
+        "hint": "OpenDesign Go OpenAI 兼容端点",
+    },
     "ollama": {
         "label": "Ollama（本地）",
         "base_url": "http://localhost:11434/v1",
