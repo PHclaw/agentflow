@@ -3,7 +3,6 @@
 """
 import pytest
 from httpx import AsyncClient
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.user import User
 
@@ -86,6 +85,59 @@ class TestAuthAPI:
         assert "token" in data
         assert data["token_type"] == "bearer"
         assert data["user"]["email"] == test_user.email
+
+    @pytest.mark.asyncio
+    async def test_login_offloads_bcrypt_verification(
+        self, async_client: AsyncClient, test_user: User, monkeypatch
+    ):
+        """登录时 bcrypt 校验必须走线程池，不能阻塞事件循环。"""
+        import asyncio as real_asyncio
+        from types import SimpleNamespace
+
+        from app.api import auth as auth_mod
+
+        calls = []
+
+        async def spy(func, *args, **kwargs):
+            calls.append(func)
+            return await real_asyncio.to_thread(func, *args, **kwargs)
+
+        monkeypatch.setattr(auth_mod, "asyncio", SimpleNamespace(to_thread=spy))
+
+        response = await async_client.post(
+            "/api/v1/auth/login",
+            json={"email": test_user.email, "password": "testpassword"},
+        )
+        assert response.status_code == 200
+        assert auth_mod.verify_password in calls
+
+    @pytest.mark.asyncio
+    async def test_register_offloads_bcrypt_hashing(
+        self, async_client: AsyncClient, monkeypatch
+    ):
+        """注册时 bcrypt 哈希必须走线程池。"""
+        import asyncio as real_asyncio
+        from types import SimpleNamespace
+
+        from app.api import auth as auth_mod
+
+        calls = []
+
+        async def spy(func, *args, **kwargs):
+            calls.append(func)
+            return await real_asyncio.to_thread(func, *args, **kwargs)
+
+        monkeypatch.setattr(auth_mod, "asyncio", SimpleNamespace(to_thread=spy))
+
+        response = await async_client.post(
+            "/api/v1/auth/register",
+            json={
+                "email": "bcrypt-offload@example.com",
+                "password": "securepassword123",
+            },
+        )
+        assert response.status_code == 200
+        assert auth_mod.get_password_hash in calls
 
     @pytest.mark.asyncio
     async def test_login_wrong_password(

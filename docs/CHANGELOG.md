@@ -2,6 +2,10 @@
 
 > 本页由 README 拆分而来，内容与代码同步维护。返回 [README](../README.md)。
 
+## 2026-12-02 — 高并发：bcrypt 调用 offload
+
+- **性能**：登录、注册与改密接口把 bcrypt 校验/哈希放进线程池执行，避免 CPU 密集计算占住 FastAPI 事件循环。
+
 ## 2026-12-01 — 高并发：知识库同步调用 offload
 
 - **性能**：知识库上传的 PDF / Word 文本提取、Chroma 向量写入 / 检索 / 持久化与索引重建统一放进 Starlette 线程池，避免同步解析和嵌入 API 调用占住 FastAPI 事件循环。
