@@ -344,7 +344,7 @@ agentflow/
 
 <img src="assets/gifs/demo-group-chat.gif" alt="智能体群聊演示" width="900">
 
-<p align="center"><a href="assets/videos/demo-group-chat.mp4">▶ 完整录屏</a></p>
+<p align="center"><a href="assets/videos/demo-group-chat.mp4">▶ 完整录屏</a> · <a href="assets/videos/demo-group-chat-tour.mp4">▶ 40 秒完整介绍（宣传版）</a></p>
 
 ### 群聊怎么用
 

@@ -16,6 +16,7 @@
 //   node scripts/ui-record.mjs knowledge   # 知识库：上传文档 → 语义检索
 //   node scripts/ui-record.mjs skills      # Skill 广场
 //   node scripts/ui-record.mjs groups      # 智能体群聊：路由 / 接力 / 群设置 / @
+//   node scripts/ui-record.mjs groups-tour # 宣传版：从新建群到接力汇总，完整介绍
 //   node scripts/ui-record.mjs tour --keep-frames    # 保留中间帧，便于排查
 //
 //   分段录制（宣传片用，四段各自独立、失败只重录那一段）：
@@ -86,6 +87,7 @@ const OUTPUT_NAME = {
   knowledge: 'demo-knowledge-rag',
   skills: 'demo-skill-plaza',
   groups: 'demo-group-chat',
+  'groups-tour': 'demo-group-chat-tour',
   ppt: 'demo-ppt-generation',
   'ppt-preview': 'demo-ppt-result-preview',
   // 分段产物的名字带序号，拼接时按字典序就是成片顺序
@@ -2160,6 +2162,87 @@ async function demoGroups(rec) {
 }
 
 // ---------------------------------------------------------------------------
+// 场景：智能体群聊完整介绍（宣传版）
+// ---------------------------------------------------------------------------
+async function demoGroupsTour(rec) {
+  const token = await apiLogin()
+  await loginByToken(rec, token)
+
+  await rec.goto(FRONTEND + '/groups', 3200)
+  await rec.caption('AgentFlow 智能体群聊：一个任务，多个 Agent 接力完成')
+  await rec.waitForText('智能体群聊', 20000)
+  await sleep(1200)
+  rec.mark('intro')
+
+  // —— 从零建群：命名、选成员、选路由模式
+  await rec.clickText('新建', { tag: 'button' })
+  await sleep(900)
+  await rec.typeInto('input[placeholder^="群名称"]', '新品上线小组', 60)
+  await sleep(400)
+  for (const name of ['产品策划', '技术顾问', '合规风控顾问']) {
+    await rec.clickText(name, { tag: 'button' })
+    await sleep(450)
+  }
+  rec.mark('create-form')
+  await rec.caption('① 新建群：选几个 Agent 进群，路由模式交给系统')
+  await sleep(1000)
+
+  await rec.clickText('创建并进入', { tag: 'button' })
+  await sleep(2600)
+  rec.mark('created')
+  await rec.caption('② 建好就进群：发一个任务，系统自动判断谁先接')
+  await sleep(1600)
+
+  // —— 切到已经跑完整条链路的示例群，展示真实结果
+  await rec.clickText('上线方案小组', { tag: '[role="button"]', partial: true })
+  await sleep(2400)
+  rec.mark('routing')
+  await rec.caption('③ 路由可见：谁接任务、为什么接、置信度多少')
+  await sleep(1400)
+
+  await rec.evaluate(`(() => {
+    const el = [...document.querySelectorAll('*')].find(e =>
+      typeof e.className === 'string' &&
+      e.className.includes('overflow-y-auto') &&
+      e.scrollHeight > e.clientHeight + 200 &&
+      e.clientHeight > 300)
+    if (el) el.scrollTop = el.scrollHeight
+  })()`)
+  await sleep(1600)
+  rec.mark('chain')
+  await rec.caption('④ 协作接力：产品 → 技术 → 合规，下一位看到整条链路')
+  await sleep(1500)
+
+  await rec.evaluate(`(() => {
+    const el = [...document.querySelectorAll('*')].find(e =>
+      typeof e.className === 'string' &&
+      e.className.includes('overflow-y-auto') &&
+      e.scrollHeight > e.clientHeight + 200 &&
+      e.clientHeight > 300)
+    if (el) el.scrollTop = el.scrollHeight
+  })()`)
+  await sleep(1200)
+  rec.mark('summary')
+  await rec.caption('⑤ 自动汇总：冲突、缺口、下一步一次说清')
+  await sleep(1600)
+
+  await rec.clickText('群设置', { tag: 'button' })
+  await sleep(1500)
+  rec.mark('settings')
+  await rec.caption('⑥ 群设置：成员、协作接力、自动补人上限都能调')
+  await sleep(1400)
+  await rec.clickText('×', { tag: 'button' })
+  await sleep(800)
+
+  await rec.typeInto('textarea', '@合规', 90)
+  await sleep(1100)
+  rec.mark('mention')
+  await rec.caption('⑦ @ 指定成员接手，引用回复保留上下文')
+  await sleep(1200)
+  await rec.caption(null)
+}
+
+// ---------------------------------------------------------------------------
 // 主流程
 // ---------------------------------------------------------------------------
 const SCENARIOS = {
@@ -2168,6 +2251,7 @@ const SCENARIOS = {
   knowledge: demoKnowledge,
   skills: demoSkills,
   groups: demoGroups,
+  'groups-tour': demoGroupsTour,
   ppt: demoPpt,
   'ppt-preview': demoPptPreview,
   screens: demoScreens,
@@ -2193,6 +2277,8 @@ const GIF_SPEC = {
   skills: { from: 'skill-done', pre: 7, duration: 12 },
   // 群聊的看点是接力链路和汇总出现的那一刻
   groups: { from: 'chain', pre: 2, duration: 14 },
+  // 宣传版：从建群开始，覆盖完整链路
+  'groups-tour': { from: 'create-form', pre: 2, duration: 28 },
   // PPT 那段最出彩的是产物出现的一刻
   ppt: { from: 'ppt-done', pre: 4, duration: 15 },
   // 逐页预览：取最后几页，翻页最密集
