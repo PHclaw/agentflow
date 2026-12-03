@@ -2318,6 +2318,213 @@ async function demoGroupsTour(rec) {
 }
 
 // ---------------------------------------------------------------------------
+// 场景：智能体群聊完整介绍（从零建群 + 真实聊天）
+// ---------------------------------------------------------------------------
+async function demoGroupsLive(rec) {
+  const token = await apiLogin()
+  await loginByToken(rec, token)
+
+  const task = '给智能客服产品做一套上线方案（客户画像 + 竞品 + 文案 + 技术 + 合规）'
+
+  const scrollBottom = () => rec.evaluate(`(() => {
+    const el = [...document.querySelectorAll('*')].find(e =>
+      typeof e.className === 'string' &&
+      e.className.includes('overflow-y-auto') &&
+      e.scrollHeight > e.clientHeight + 200 &&
+      e.clientHeight > 300)
+    if (el) el.scrollTop = el.scrollHeight
+  })()`)
+
+  const waitSendDone = async (timeoutMs = 300000) => {
+    const t0 = Date.now()
+    let sawProcessing = false
+    while (Date.now() - t0 < timeoutMs) {
+      const label = await rec.evaluate(`(() => {
+        const b=[...document.querySelectorAll('button')].find(x=>{
+          const t=(x.textContent||'').replace(/\\s+/g,' ').trim();
+          return t==='发送'||t==='处理中';
+        });
+        return b ? (b.textContent||'').replace(/\\s+/g,' ').trim() : '';
+      })()`)
+      if (label === '处理中') sawProcessing = true
+      if (sawProcessing && label === '发送') return true
+      await sleep(500)
+    }
+    return false
+  }
+
+  await rec.goto(FRONTEND + '/groups', 3200)
+  await rec.caption('AgentFlow 智能体群聊：从零建群，发一个任务，多个 Agent 接力完成')
+  await rec.waitForText('智能体群聊', 20000)
+  await sleep(1200)
+  rec.mark('intro')
+
+  // —— 从零建群
+  await rec.clickText('新建', { tag: 'button' })
+  await sleep(900)
+  await rec.typeInto('input[placeholder^="群名称"]', 'AI 客服上线小组', 50)
+  await sleep(400)
+  for (const name of ['产品策划', '技术顾问', '合规风控顾问']) {
+    await rec.clickText(name, { tag: 'button' })
+    await sleep(430)
+  }
+  rec.mark('create-form')
+  await rec.caption('① 新建群：命名、选成员；自动指派 / 手动 @ / 全员回复三种路由')
+  await sleep(1200)
+
+  await rec.clickText('创建并进入', { tag: 'button' })
+  await sleep(2600)
+  rec.mark('created')
+  await rec.caption('② 建好即进群：先开协作接力，再发任务')
+  await sleep(1200)
+
+  // —— 打开协作接力，限制 3 位成员，避免录制过长
+  await rec.clickText('群设置', { tag: 'button' })
+  await sleep(1300)
+  await rec.clickSelector('button.w-9')
+  await sleep(900)
+  await rec.evaluate(`(() => {
+    const s=[...document.querySelectorAll('select')].find(e=>
+      [...e.options].some(o=>/[0-9] 人/.test(o.text)))
+    if(s){s.value='3';s.dispatchEvent(new Event('input',{bubbles:true}));s.dispatchEvent(new Event('change',{bubbles:true}))}
+  })()`)
+  await sleep(900)
+  rec.mark('chain-enabled')
+  await rec.caption('群设置：开启协作接力，接力人数 2–8 可调；没人能做时自动补人')
+  await sleep(1200)
+  await rec.clickText('×', { tag: 'button' })
+  await sleep(700)
+
+  // —— 在新群里从零发任务
+  await rec.typeInto('textarea', task, 12)
+  await sleep(600)
+  rec.mark('task-typed')
+  await rec.caption('③ 输入任务：系统根据能力描述自动选第一个接手人')
+  await sleep(900)
+  await rec.clickText('发送', { tag: 'button' })
+  rec.mark('sent')
+
+  let sawProcessing = false
+  let routingSeen = false
+  let chainSeen = false
+  let summarySeen = false
+  const waitT0 = Date.now()
+  while (Date.now() - waitT0 < 300000) {
+    const st = await rec.evaluate(`(() => {
+      const b=[...document.querySelectorAll('button')].find(x=>{
+        const s=(x.textContent||'').replace(/\\s+/g,' ').trim();
+        return s==='发送'||s==='处理中';
+      });
+      const t=document.body.innerText||'';
+      return {
+        label: b ? (b.textContent||'').replace(/\\s+/g,' ').trim() : '',
+        routing: t.includes('接手了这个任务'),
+        chain: t.includes('接过接力') || t.includes('接力停止'),
+        summary: t.includes('群内协作汇总') || t.includes('接力停止'),
+      };
+    })()`)
+    if (st.label === '处理中') sawProcessing = true
+
+    if (st.routing && !routingSeen) {
+      routingSeen = true
+      rec.mark('routing')
+      await rec.caption('④ 路由可见：谁接、为什么接、置信度多少')
+      await sleep(1100)
+    }
+    if (st.chain && !chainSeen) {
+      chainSeen = true
+      await scrollBottom()
+      rec.mark('chain')
+      await rec.caption('⑤ 协作接力：下一位看到整条链路，不是只看上一位')
+      await sleep(1100)
+    }
+    if (st.summary && !summarySeen) {
+      summarySeen = true
+      await scrollBottom()
+      rec.mark('summary')
+      await rec.caption('⑥ 自动汇总与接力停止条件清楚可见')
+      await sleep(1100)
+    }
+    if (sawProcessing && st.label === '发送') break
+    await sleep(500)
+  }
+  await scrollBottom()
+  rec.mark('chat-done')
+  await sleep(1200)
+
+  // —— 逐项介绍消息交互
+  await rec.clickText('↩ 回复这条', { tag: 'button', nth: 0 })
+  await sleep(1000)
+  rec.mark('quote')
+  await rec.caption('⑦ 引用回复：原话置顶，原发言人接着答')
+  await sleep(1100)
+  await rec.clickSelector('button[title="取消引用"]')
+  await sleep(500)
+
+  await rec.clickText('⋯', { tag: 'button', nth: 0 })
+  await sleep(700)
+  await rec.clickText('编辑', { tag: 'button' })
+  await sleep(900)
+  rec.mark('edit')
+  await rec.caption('⑧ 消息编辑 / 撤回：软删除保留引用链')
+  await sleep(1000)
+  await rec.clickText('取消', { tag: 'button' })
+  await sleep(600)
+
+  rec.mark('reactions')
+  await rec.caption('⑨ 表情回应与已读回执：消息下方聚合展示')
+  await sleep(1300)
+
+  await rec.clickText('搜索记录', { tag: 'button' })
+  await sleep(700)
+  await rec.typeInto('input[placeholder^="搜索聊天记录"]', '合规', 60)
+  await sleep(1000)
+  rec.mark('search')
+  await rec.caption('⑩ 消息搜索：按关键词即时过滤历史')
+  await sleep(1200)
+  await rec.clickText('关闭', { tag: 'button' })
+  await sleep(500)
+
+  await rec.clickText('@全体成员', { tag: 'button' })
+  await sleep(1000)
+  rec.mark('mention-all')
+  await rec.caption('⑪ @全体成员：标记提醒，不刷屏式逐个回复')
+  await sleep(1100)
+
+  await rec.typeInto('textarea', '@', 70)
+  await sleep(1100)
+  rec.mark('mention')
+  await rec.caption('⑫ @ 指定成员：输入 @ 后从成员列表选择')
+  await sleep(1200)
+  await rec.evaluate(`(() => {
+    const t=document.querySelector('textarea');
+    if(t){const p=Object.getPrototypeOf(t);Object.getOwnPropertyDescriptor(p,'value').set.call(t,'');t.dispatchEvent(new Event('input',{bubbles:true}))}
+  })()`)
+  await sleep(500)
+
+  await rec.clickText('工作模式', { tag: 'button' })
+  await sleep(1100)
+  rec.mark('modes')
+  await rec.caption('⑬ 两种执行模式：快速回答 / 工作模式（读写文件、产出附件）')
+  await sleep(1300)
+  await rec.clickText('快速回答', { tag: 'button' })
+  await sleep(600)
+
+  rec.mark('attachment')
+  await rec.caption('⑭ 附件上传后自动切工作模式，由 PiAgent 真实读文件')
+  await sleep(1200)
+
+  rec.mark('markdown')
+  await rec.caption('⑮ Markdown 直接渲染：标题、列表、代码块、表格与 @ 高亮')
+  await sleep(1200)
+
+  await rec.caption('从零建群到接力交付 —— AgentFlow 智能体群聊')
+  rec.mark('finale')
+  await sleep(1800)
+  await rec.caption(null)
+}
+
+// ---------------------------------------------------------------------------
 // 主流程
 // ---------------------------------------------------------------------------
 const SCENARIOS = {
@@ -2326,7 +2533,7 @@ const SCENARIOS = {
   knowledge: demoKnowledge,
   skills: demoSkills,
   groups: demoGroups,
-  'groups-tour': demoGroupsTour,
+  'groups-tour': demoGroupsLive,
   ppt: demoPpt,
   'ppt-preview': demoPptPreview,
   screens: demoScreens,
