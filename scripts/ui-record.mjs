@@ -2168,77 +2168,152 @@ async function demoGroupsTour(rec) {
   const token = await apiLogin()
   await loginByToken(rec, token)
 
+  const scrollBottom = () => rec.evaluate(`(() => {
+    const el = [...document.querySelectorAll('*')].find(e =>
+      typeof e.className === 'string' &&
+      e.className.includes('overflow-y-auto') &&
+      e.scrollHeight > e.clientHeight + 200 &&
+      e.clientHeight > 300)
+    if (el) el.scrollTop = el.scrollHeight
+  })()`)
+
   await rec.goto(FRONTEND + '/groups', 3200)
-  await rec.caption('AgentFlow 智能体群聊：一个任务，多个 Agent 接力完成')
+  await rec.caption('AgentFlow 智能体群聊：把多个 Agent 拉进一个群，一个任务接力完成')
   await rec.waitForText('智能体群聊', 20000)
   await sleep(1200)
   rec.mark('intro')
 
-  // —— 从零建群：命名、选成员、选路由模式
+  // —— 从零建群
   await rec.clickText('新建', { tag: 'button' })
   await sleep(900)
-  await rec.typeInto('input[placeholder^="群名称"]', '新品上线小组', 60)
+  await rec.typeInto('input[placeholder^="群名称"]', '新品上线小组', 55)
   await sleep(400)
   for (const name of ['产品策划', '技术顾问', '合规风控顾问']) {
     await rec.clickText(name, { tag: 'button' })
-    await sleep(450)
+    await sleep(430)
   }
   rec.mark('create-form')
-  await rec.caption('① 新建群：选几个 Agent 进群，路由模式交给系统')
-  await sleep(1000)
+  await rec.caption('① 新建群：命名、选成员；自动指派 / 手动 @ / 全员回复三种路由')
+  await sleep(1300)
 
   await rec.clickText('创建并进入', { tag: 'button' })
   await sleep(2600)
   rec.mark('created')
-  await rec.caption('② 建好就进群：发一个任务，系统自动判断谁先接')
-  await sleep(1600)
+  await rec.caption('② 建好即进群：输入一个任务，系统自动判断谁接')
+  await sleep(1500)
 
-  // —— 切到已经跑完整条链路的示例群，展示真实结果
+  // —— 切到完整示例群，逐项展示能力
   await rec.clickText('上线方案小组', { tag: '[role="button"]', partial: true })
   await sleep(2400)
   rec.mark('routing')
-  await rec.caption('③ 路由可见：谁接任务、为什么接、置信度多少')
-  await sleep(1400)
+  await rec.caption('③ 自动指派：展示接任务的人、指派理由和置信度')
+  await sleep(1500)
 
-  await rec.evaluate(`(() => {
-    const el = [...document.querySelectorAll('*')].find(e =>
-      typeof e.className === 'string' &&
-      e.className.includes('overflow-y-auto') &&
-      e.scrollHeight > e.clientHeight + 200 &&
-      e.clientHeight > 300)
-    if (el) el.scrollTop = el.scrollHeight
-  })()`)
+  await scrollBottom()
   await sleep(1600)
   rec.mark('chain')
   await rec.caption('④ 协作接力：产品 → 技术 → 合规，下一位看到整条链路')
-  await sleep(1500)
+  await sleep(1600)
 
-  await rec.evaluate(`(() => {
-    const el = [...document.querySelectorAll('*')].find(e =>
-      typeof e.className === 'string' &&
-      e.className.includes('overflow-y-auto') &&
-      e.scrollHeight > e.clientHeight + 200 &&
-      e.clientHeight > 300)
-    if (el) el.scrollTop = el.scrollHeight
-  })()`)
+  await scrollBottom()
   await sleep(1200)
   rec.mark('summary')
   await rec.caption('⑤ 自动汇总：冲突、缺口、下一步一次说清')
   await sleep(1600)
 
+  // —— 群设置：成员 / 接力 / 自动补人
   await rec.clickText('群设置', { tag: 'button' })
   await sleep(1500)
   rec.mark('settings')
-  await rec.caption('⑥ 群设置：成员、协作接力、自动补人上限都能调')
-  await sleep(1400)
+  await rec.caption('⑥ 群设置：成员管理、协作接力、自动补人上限')
+  await sleep(1200)
+  await rec.evaluate(`(() => {
+    const s = [...document.querySelectorAll('select')].find(e =>
+      [...e.options].some(o => /[0-9] 人/.test(o.text)))
+    if (s) { s.value='5'; s.dispatchEvent(new Event('input',{bubbles:true})); s.dispatchEvent(new Event('change',{bubbles:true})) }
+    const r = [...document.querySelectorAll('select')].find(e =>
+      [...e.options].some(o => /[0-9] 个/.test(o.text)))
+    if (r) { r.value='5'; r.dispatchEvent(new Event('input',{bubbles:true})); r.dispatchEvent(new Event('change',{bubbles:true})) }
+  })()`)
+  await sleep(1200)
+  rec.mark('limits')
+  await rec.caption('接力人数 2–8 可调，自动补人 1–8 可调')
+  await sleep(1100)
   await rec.clickText('×', { tag: 'button' })
   await sleep(800)
 
-  await rec.typeInto('textarea', '@合规', 90)
+  // —— 飞书式交互
+  await rec.clickText('↩ 回复这条', { tag: 'button', nth: 0 })
+  await sleep(1000)
+  rec.mark('quote')
+  await rec.caption('⑦ 引用回复：原话置顶，原发言人接着答')
+  await sleep(1100)
+  await rec.clickSelector('button[title="取消引用"]')
+  await sleep(600)
+
+  await rec.clickText('⋯', { tag: 'button', nth: 0 })
+  await sleep(700)
+  await rec.clickText('编辑', { tag: 'button' })
+  await sleep(900)
+  rec.mark('edit')
+  await rec.caption('⑧ 消息编辑 / 撤回：软删除保留引用链')
+  await sleep(1000)
+  await rec.clickText('取消', { tag: 'button' })
+  await sleep(600)
+
+  rec.mark('reactions')
+  await rec.caption('⑨ 表情回应与已读回执：消息下方聚合展示')
+  await sleep(1300)
+
+  // —— 搜索 / @ / 执行模式 / 附件 / Markdown
+  await rec.clickText('搜索记录', { tag: 'button' })
+  await sleep(700)
+  await rec.typeInto('input[placeholder^="搜索聊天记录"]', '合规', 60)
+  await sleep(1000)
+  rec.mark('search')
+  await rec.caption('⑩ 消息搜索：按关键词即时过滤历史')
+  await sleep(1200)
+  await rec.clickText('关闭', { tag: 'button' })
+  await sleep(500)
+
+  await rec.clickText('@全体成员', { tag: 'button' })
+  await sleep(1000)
+  rec.mark('mention-all')
+  await rec.caption('⑪ @全体成员：标记提醒，不刷屏式逐个回复')
+  await sleep(1100)
+
+  await rec.typeInto('textarea', '@', 70)
   await sleep(1100)
   rec.mark('mention')
-  await rec.caption('⑦ @ 指定成员接手，引用回复保留上下文')
+  await rec.caption('⑫ @ 指定成员：输入 @ 后从成员列表选择')
   await sleep(1200)
+  await rec.evaluate(`(() => {
+    const t=document.querySelector('textarea');
+    if(t){ const proto=Object.getPrototypeOf(t);
+      Object.getOwnPropertyDescriptor(proto,'value').set.call(t,'');
+      t.dispatchEvent(new Event('input',{bubbles:true})); }
+  })()`)
+  await sleep(500)
+
+  await rec.clickText('工作模式', { tag: 'button' })
+  await sleep(1100)
+  rec.mark('modes')
+  await rec.caption('⑬ 两种执行模式：快速回答（纯对话） / 工作模式（读写文件、产出附件）')
+  await sleep(1300)
+  await rec.clickText('快速回答', { tag: 'button' })
+  await sleep(600)
+
+  rec.mark('attachment')
+  await rec.caption('⑭ 附件上传后自动切工作模式，由 PiAgent 真实读文件')
+  await sleep(1200)
+
+  rec.mark('markdown')
+  await rec.caption('⑮ Markdown 直接渲染：标题、列表、代码块、表格与 @ 高亮')
+  await sleep(1200)
+
+  await rec.caption('一个任务，多个 Agent 接力完成 —— AgentFlow 智能体群聊')
+  rec.mark('finale')
+  await sleep(1800)
   await rec.caption(null)
 }
 
@@ -2278,7 +2353,7 @@ const GIF_SPEC = {
   // 群聊的看点是接力链路和汇总出现的那一刻
   groups: { from: 'chain', pre: 2, duration: 14 },
   // 宣传版：从建群开始，覆盖完整链路
-  'groups-tour': { from: 'create-form', pre: 2, duration: 28 },
+  'groups-tour': { from: 'create-form', pre: 2, duration: 45 },
   // PPT 那段最出彩的是产物出现的一刻
   ppt: { from: 'ppt-done', pre: 4, duration: 15 },
   // 逐页预览：取最后几页，翻页最密集
