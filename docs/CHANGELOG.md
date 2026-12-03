@@ -2,6 +2,10 @@
 
 > 本页由 README 拆分而来，内容与代码同步维护。返回 [README](../README.md)。
 
+## 2026-12-03 — 高并发：指标收集器改为固定窗口
+
+- **性能**：`MetricsCollector` 改用 60 个一分钟聚合桶，写入 O(1)、内存有界，`get_metrics` 不再随总请求数线性增长；`APIMetrics` 输出结构保持不变。
+
 ## 2026-12-02 — 高并发：bcrypt 调用 offload
 
 - **性能**：登录、注册与改密接口把 bcrypt 校验/哈希放进线程池执行，避免 CPU 密集计算占住 FastAPI 事件循环。
