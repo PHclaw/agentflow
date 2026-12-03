@@ -5,7 +5,7 @@
 ## 2026-12-03 — 高并发：指标收集器改为固定窗口
 
 - **性能**：`MetricsCollector` 改用 60 个一分钟聚合桶，写入 O(1)、内存有界，`get_metrics` 不再随总请求数线性增长；`APIMetrics` 输出结构保持不变。
-- **文档**：新增智能体群聊演示 GIF / MP4（`assets/gifs/demo-group-chat.gif`、`assets/videos/demo-group-chat.mp4`），以及从零建群、在新群里真实发任务的逐功能宣传版（`assets/gifs/demo-group-chat-tour.gif`、`assets/videos/demo-group-chat-tour.mp4`）：覆盖自动指派、协作接力、真实流式回复、自动汇总 / 接力停止条件、群设置、引用 / 编辑 / 表情 / 已读、搜索、@、执行模式与附件；嵌入中英文 README 的群聊章节，`scripts/ui-record.mjs` 增加 `groups` 与 `groups-tour` 录制场景。
+- **文档**：新增智能体群聊演示 GIF / MP4（`assets/gifs/demo-group-chat.gif`、`assets/videos/demo-group-chat.mp4`），以及从零建群、在新群里真实发任务的逐功能宣传版（`assets/gifs/demo-group-chat-tour.gif`、`assets/videos/demo-group-chat-tour.mp4`）：覆盖自动指派、协作接力、真实流式回复、自动汇总 / 接力停止条件、群设置、引用 / 编辑 / 表情 / 已读、搜索、@、快速回答与工作模式（PiAgent 真实生成 `work-demo.md` 附件）；嵌入中英文 README 的群聊章节，`scripts/ui-record.mjs` 增加 `groups` 与 `groups-tour` 录制场景。
 
 ## 2026-12-02 — 高并发：bcrypt 调用 offload
 

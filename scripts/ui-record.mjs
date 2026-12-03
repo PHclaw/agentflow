@@ -2246,7 +2246,7 @@ async function demoGroupsTour(rec) {
   await rec.clickText('↩ 回复这条', { tag: 'button', nth: 0 })
   await sleep(1000)
   rec.mark('quote')
-  await rec.caption('⑦ 引用回复：原话置顶，原发言人接着答')
+  await rec.caption('⑧ 引用回复：原话置顶，原发言人接着答')
   await sleep(1100)
   await rec.clickSelector('button[title="取消引用"]')
   await sleep(600)
@@ -2256,13 +2256,13 @@ async function demoGroupsTour(rec) {
   await rec.clickText('编辑', { tag: 'button' })
   await sleep(900)
   rec.mark('edit')
-  await rec.caption('⑧ 消息编辑 / 撤回：软删除保留引用链')
+  await rec.caption('⑨ 消息编辑 / 撤回：软删除保留引用链')
   await sleep(1000)
   await rec.clickText('取消', { tag: 'button' })
   await sleep(600)
 
   rec.mark('reactions')
-  await rec.caption('⑨ 表情回应与已读回执：消息下方聚合展示')
+  await rec.caption('⑩ 表情回应与已读回执：消息下方聚合展示')
   await sleep(1300)
 
   // —— 搜索 / @ / 执行模式 / 附件 / Markdown
@@ -2271,7 +2271,7 @@ async function demoGroupsTour(rec) {
   await rec.typeInto('input[placeholder^="搜索聊天记录"]', '合规', 60)
   await sleep(1000)
   rec.mark('search')
-  await rec.caption('⑩ 消息搜索：按关键词即时过滤历史')
+  await rec.caption('⑪ 消息搜索：按关键词即时过滤历史')
   await sleep(1200)
   await rec.clickText('关闭', { tag: 'button' })
   await sleep(500)
@@ -2279,13 +2279,13 @@ async function demoGroupsTour(rec) {
   await rec.clickText('@全体成员', { tag: 'button' })
   await sleep(1000)
   rec.mark('mention-all')
-  await rec.caption('⑪ @全体成员：标记提醒，不刷屏式逐个回复')
+  await rec.caption('⑫ @全体成员：标记提醒，不刷屏式逐个回复')
   await sleep(1100)
 
   await rec.typeInto('textarea', '@', 70)
   await sleep(1100)
   rec.mark('mention')
-  await rec.caption('⑫ @ 指定成员：输入 @ 后从成员列表选择')
+  await rec.caption('⑬ @ 指定成员：输入 @ 后从成员列表选择')
   await sleep(1200)
   await rec.evaluate(`(() => {
     const t=document.querySelector('textarea');
@@ -2304,11 +2304,11 @@ async function demoGroupsTour(rec) {
   await sleep(600)
 
   rec.mark('attachment')
-  await rec.caption('⑭ 附件上传后自动切工作模式，由 PiAgent 真实读文件')
+  await rec.caption('⑮ 附件上传后自动切工作模式，由 PiAgent 真实读文件')
   await sleep(1200)
 
   rec.mark('markdown')
-  await rec.caption('⑮ Markdown 直接渲染：标题、列表、代码块、表格与 @ 高亮')
+  await rec.caption('⑯ Markdown 直接渲染：标题、列表、代码块、表格与 @ 高亮')
   await sleep(1200)
 
   await rec.caption('一个任务，多个 Agent 接力完成 —— AgentFlow 智能体群聊')
@@ -2333,6 +2333,15 @@ async function demoGroupsLive(rec) {
       e.scrollHeight > e.clientHeight + 200 &&
       e.clientHeight > 300)
     if (el) el.scrollTop = el.scrollHeight
+  })()`)
+
+  const appendText = (text) => rec.evaluate(`(() => {
+    const t=document.querySelector('textarea');
+    if(!t) return '';
+    const p=Object.getPrototypeOf(t);
+    Object.getOwnPropertyDescriptor(p,'value').set.call(t, t.value + ${JSON.stringify(text)});
+    t.dispatchEvent(new Event('input',{bubbles:true}));
+    return t.value;
   })()`)
 
   const waitSendDone = async (timeoutMs = 300000) => {
@@ -2450,13 +2459,37 @@ async function demoGroupsLive(rec) {
   }
   await scrollBottom()
   rec.mark('chat-done')
-  await sleep(1200)
+  await sleep(1000)
+
+  // —— 工作模式：真实生成文件附件
+  await rec.clickText('工作模式', { tag: 'button' })
+  await sleep(800)
+  await rec.typeInto('textarea', '@技术', 60)
+  await sleep(900)
+  await rec.clickText('技术顾问', { tag: 'button', partial: true })
+  await sleep(500)
+  await appendText(' 请在工作区创建文件 work-demo.md，内容写：AgentFlow 工作模式演示。创建完成后告诉我文件名。')
+  await sleep(600)
+  rec.mark('work-typed')
+  await rec.caption('⑦ 工作模式：@ 指定成员，PiAgent 读写工作区并产出真实文件')
+  await sleep(1000)
+  await rec.clickText('发送', { tag: 'button' })
+  rec.mark('work-sent')
+  if (await rec.waitForSelector('button[title^="下载 work-demo.md"]', 120000)) {
+    await scrollBottom()
+    rec.mark('work-file')
+    await rec.caption('文件已生成：可在对话里直接预览和下载')
+    await sleep(1600)
+  }
+  await waitSendDone(180000)
+  await rec.clickText('快速回答', { tag: 'button' })
+  await sleep(600)
 
   // —— 逐项介绍消息交互
   await rec.clickText('↩ 回复这条', { tag: 'button', nth: 0 })
   await sleep(1000)
   rec.mark('quote')
-  await rec.caption('⑦ 引用回复：原话置顶，原发言人接着答')
+  await rec.caption('⑧ 引用回复：原话置顶，原发言人接着答')
   await sleep(1100)
   await rec.clickSelector('button[title="取消引用"]')
   await sleep(500)
@@ -2466,13 +2499,13 @@ async function demoGroupsLive(rec) {
   await rec.clickText('编辑', { tag: 'button' })
   await sleep(900)
   rec.mark('edit')
-  await rec.caption('⑧ 消息编辑 / 撤回：软删除保留引用链')
+  await rec.caption('⑨ 消息编辑 / 撤回：软删除保留引用链')
   await sleep(1000)
   await rec.clickText('取消', { tag: 'button' })
   await sleep(600)
 
   rec.mark('reactions')
-  await rec.caption('⑨ 表情回应与已读回执：消息下方聚合展示')
+  await rec.caption('⑩ 表情回应与已读回执：消息下方聚合展示')
   await sleep(1300)
 
   await rec.clickText('搜索记录', { tag: 'button' })
@@ -2480,7 +2513,7 @@ async function demoGroupsLive(rec) {
   await rec.typeInto('input[placeholder^="搜索聊天记录"]', '合规', 60)
   await sleep(1000)
   rec.mark('search')
-  await rec.caption('⑩ 消息搜索：按关键词即时过滤历史')
+  await rec.caption('⑪ 消息搜索：按关键词即时过滤历史')
   await sleep(1200)
   await rec.clickText('关闭', { tag: 'button' })
   await sleep(500)
@@ -2488,13 +2521,13 @@ async function demoGroupsLive(rec) {
   await rec.clickText('@全体成员', { tag: 'button' })
   await sleep(1000)
   rec.mark('mention-all')
-  await rec.caption('⑪ @全体成员：标记提醒，不刷屏式逐个回复')
+  await rec.caption('⑫ @全体成员：标记提醒，不刷屏式逐个回复')
   await sleep(1100)
 
   await rec.typeInto('textarea', '@', 70)
   await sleep(1100)
   rec.mark('mention')
-  await rec.caption('⑫ @ 指定成员：输入 @ 后从成员列表选择')
+  await rec.caption('⑬ @ 指定成员：输入 @ 后从成员列表选择')
   await sleep(1200)
   await rec.evaluate(`(() => {
     const t=document.querySelector('textarea');
@@ -2505,17 +2538,17 @@ async function demoGroupsLive(rec) {
   await rec.clickText('工作模式', { tag: 'button' })
   await sleep(1100)
   rec.mark('modes')
-  await rec.caption('⑬ 两种执行模式：快速回答 / 工作模式（读写文件、产出附件）')
+  await rec.caption('⑭ 两种执行模式：快速回答 / 工作模式（读写文件、产出附件）')
   await sleep(1300)
   await rec.clickText('快速回答', { tag: 'button' })
   await sleep(600)
 
   rec.mark('attachment')
-  await rec.caption('⑭ 附件上传后自动切工作模式，由 PiAgent 真实读文件')
+  await rec.caption('⑮ 附件上传后自动切工作模式，由 PiAgent 真实读文件')
   await sleep(1200)
 
   rec.mark('markdown')
-  await rec.caption('⑮ Markdown 直接渲染：标题、列表、代码块、表格与 @ 高亮')
+  await rec.caption('⑯ Markdown 直接渲染：标题、列表、代码块、表格与 @ 高亮')
   await sleep(1200)
 
   await rec.caption('从零建群到接力交付 —— AgentFlow 智能体群聊')
