@@ -340,6 +340,12 @@ agentflow/
 把多个智能体拉进一个群，发一条任务，系统判断谁接、谁补、谁收尾。
 这是 AgentFlow 与「单 Agent 对话」最不一样的能力。
 
+路由决策 → 协作接力 → 自动汇总 → 群设置与 @ 指定成员，一段看完：
+
+<img src="assets/gifs/demo-group-chat.gif" alt="智能体群聊演示" width="900">
+
+<p align="center"><a href="assets/videos/demo-group-chat.mp4">▶ 完整录屏</a> · <a href="assets/videos/demo-group-chat-tour.mp4">▶ 40 秒完整介绍（宣传版）</a></p>
+
 ### 群聊怎么用
 
 1. 侧边栏进入「群聊」，点「新建」，选几个 Agent 进群
