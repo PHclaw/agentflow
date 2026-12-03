@@ -348,7 +348,7 @@ all in one clip:
 
 <img src="assets/gifs/demo-group-chat.gif" alt="Agent group chat demo" width="900">
 
-<p align="center"><a href="assets/videos/demo-group-chat.mp4">▶ Full recording</a> · <a href="assets/videos/demo-group-chat-tour.mp4">▶ 40-second complete intro (promo)</a></p>
+<p align="center"><a href="assets/videos/demo-group-chat.mp4">▶ Full recording</a> · <a href="assets/videos/demo-group-chat-tour.mp4">▶ Full feature walkthrough (promo)</a></p>
 
 ### How to use
 
