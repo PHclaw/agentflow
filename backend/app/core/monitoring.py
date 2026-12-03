@@ -1,7 +1,9 @@
 """健康检查和指标监控"""
 import time
-from datetime import datetime, timedelta, timezone
-from typing import Dict, List
+from collections import deque
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from typing import Dict
 
 import psutil
 from fastapi import APIRouter
@@ -40,86 +42,127 @@ class APIMetrics(BaseModel):
 
 
 # 全局指标存储
-class MetricsCollector:
-    """指标收集器"""
-    
-    def __init__(self):
-        self._requests: List[dict] = []
-        self._start_time = time.time()
-        self._endpoint_counts: Dict[str, int] = {}
-        self._endpoint_times: Dict[str, List[float]] = {}
-        self._endpoint_errors: Dict[str, int] = {}
-    
-    def record_request(self, endpoint: str, duration_ms: float, status_code: int):
-        """记录请求"""
-        now = datetime.now()
-        self._requests.append({
-            "endpoint": endpoint,
-            "duration_ms": duration_ms,
-            "status_code": status_code,
-            "timestamp": now
-        })
-        
-        # 更新端点统计
-        self._endpoint_counts[endpoint] = self._endpoint_counts.get(endpoint, 0) + 1
-        
-        if endpoint not in self._endpoint_times:
-            self._endpoint_times[endpoint] = []
-        self._endpoint_times[endpoint].append(duration_ms)
-        
+@dataclass
+class _EndpointStat:
+    """单个端点在一段时间窗口内的聚合结果。"""
+
+    count: int = 0
+    total_ms: float = 0.0
+    min_ms: float = float("inf")
+    max_ms: float = 0.0
+    errors: int = 0
+
+    def add(self, duration_ms: float, status_code: int) -> None:
+        self.count += 1
+        self.total_ms += duration_ms
+        self.min_ms = min(self.min_ms, duration_ms)
+        self.max_ms = max(self.max_ms, duration_ms)
         if status_code >= 400:
-            self._endpoint_errors[endpoint] = self._endpoint_errors.get(endpoint, 0) + 1
-        
-        # 只保留最近 1 小时的请求
-        cutoff = now - timedelta(hours=1)
-        self._requests = [r for r in self._requests if r["timestamp"] > cutoff]
-    
+            self.errors += 1
+
+    def merge(self, other: "_EndpointStat") -> None:
+        self.count += other.count
+        self.total_ms += other.total_ms
+        self.min_ms = min(self.min_ms, other.min_ms)
+        self.max_ms = max(self.max_ms, other.max_ms)
+        self.errors += other.errors
+
+    def as_dict(self) -> dict:
+        return {
+            "count": self.count,
+            "avg_time_ms": self.total_ms / self.count if self.count else 0,
+            "min_time_ms": self.min_ms if self.count else 0,
+            "max_time_ms": self.max_ms,
+            "errors": self.errors,
+        }
+
+
+@dataclass
+class _MinuteBucket:
+    """一分钟的聚合桶；60 个桶即最近一小时。"""
+
+    minute: int
+    count: int = 0
+    total_ms: float = 0.0
+    errors: int = 0
+    endpoints: Dict[str, _EndpointStat] = field(default_factory=dict)
+
+    def add(self, endpoint: str, duration_ms: float, status_code: int) -> None:
+        self.count += 1
+        self.total_ms += duration_ms
+        if status_code >= 400:
+            self.errors += 1
+        stat = self.endpoints.setdefault(endpoint, _EndpointStat())
+        stat.add(duration_ms, status_code)
+
+
+class MetricsCollector:
+    """固定窗口指标收集器。
+
+    旧实现把每条请求存进列表，并在**每条请求**里做一次 O(n) 过滤，
+    再额外维护一个永不裁剪的 ``_endpoint_times``。请求越多越慢，内存也
+    一直涨。现在只保留 60 个一分钟聚合桶：写入 O(1)，内存上限固定，
+    ``get_metrics`` 最多扫描 60 个桶，不再随总请求数增长。
+    """
+
+    _WINDOW_BUCKETS = 60
+
+    def __init__(self):
+        self._buckets: deque[_MinuteBucket] = deque(maxlen=self._WINDOW_BUCKETS)
+        self._start_time = time.time()
+
+    def _current_bucket(self) -> _MinuteBucket:
+        minute = int(time.time() // 60)
+        if self._buckets:
+            if self._buckets[-1].minute > minute:
+                # 时钟回拨时丢弃旧桶，避免窗口顺序错乱导致统计失真。
+                self._buckets.clear()
+            else:
+                # maxlen 只在桶数超过 60 时淘汰；低流量下仍需按时间裁剪，
+                # 否则一小时前的桶会一直留在窗口里。
+                cutoff = minute - self._WINDOW_BUCKETS + 1
+                while self._buckets and self._buckets[0].minute < cutoff:
+                    self._buckets.popleft()
+                if self._buckets and self._buckets[-1].minute == minute:
+                    return self._buckets[-1]
+        bucket = _MinuteBucket(minute=minute)
+        self._buckets.append(bucket)
+        return bucket
+
+    def record_request(self, endpoint: str, duration_ms: float, status_code: int):
+        """记录一次请求（O(1)）。"""
+        self._current_bucket().add(endpoint, duration_ms, status_code)
+
     def get_metrics(self) -> APIMetrics:
-        """获取 API 指标"""
-        now = datetime.now()
-        cutoff = now - timedelta(hours=1)
-        recent_requests = [r for r in self._requests if r["timestamp"] > cutoff]
-        
-        total_requests = len(self._requests)
-        requests_last_hour = len(recent_requests)
-        
-        # 计算平均响应时间
-        if self._requests:
-            all_times = [r["duration_ms"] for r in self._requests]
-            avg_time = sum(all_times) / len(all_times)
-        else:
-            avg_time = 0
-        
-        # 计算错误率
-        errors = sum(1 for r in self._requests if r["status_code"] >= 400)
-        error_rate = errors / total_requests if total_requests > 0 else 0
-        
-        # 端点统计
-        endpoint_stats = {}
-        for endpoint in self._endpoint_counts:
-            times = self._endpoint_times.get(endpoint, [])
-            endpoint_stats[endpoint] = {
-                "count": self._endpoint_counts[endpoint],
-                "avg_time_ms": sum(times) / len(times) if times else 0,
-                "min_time_ms": min(times) if times else 0,
-                "max_time_ms": max(times) if times else 0,
-                "errors": self._endpoint_errors.get(endpoint, 0)
-            }
-        
+        """汇总最近 60 分钟的指标。"""
+        total = 0
+        total_ms = 0.0
+        errors = 0
+        by_endpoint: Dict[str, _EndpointStat] = {}
+
+        for bucket in self._buckets:
+            total += bucket.count
+            total_ms += bucket.total_ms
+            errors += bucket.errors
+            for endpoint, stat in bucket.endpoints.items():
+                by_endpoint.setdefault(endpoint, _EndpointStat()).merge(stat)
+
+        avg_time = total_ms / total if total else 0
+        error_rate = errors / total if total else 0
+
         return APIMetrics(
-            total_requests=total_requests,
-            requests_last_hour=requests_last_hour,
+            total_requests=total,
+            requests_last_hour=total,
             avg_response_time_ms=round(avg_time, 2),
             error_rate=round(error_rate, 4),
-            endpoint_stats=endpoint_stats
+            endpoint_stats={
+                endpoint: stat.as_dict() for endpoint, stat in by_endpoint.items()
+            },
         )
-    
+
     def reset(self):
         """重置指标"""
-        self._requests.clear()
-        self._endpoint_counts.clear()
-        self._endpoint_times.clear()
-        self._endpoint_errors.clear()
+        self._buckets.clear()
 
 
 # 全局指标收集器
