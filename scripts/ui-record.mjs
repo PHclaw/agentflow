@@ -15,6 +15,7 @@
 //   node scripts/ui-record.mjs workflow    # 工作流画布：加节点 → 摆位 → 连线 → 保存
 //   node scripts/ui-record.mjs knowledge   # 知识库：上传文档 → 语义检索
 //   node scripts/ui-record.mjs skills      # Skill 广场
+//   node scripts/ui-record.mjs groups      # 智能体群聊：路由 / 接力 / 群设置 / @
 //   node scripts/ui-record.mjs tour --keep-frames    # 保留中间帧，便于排查
 //
 //   分段录制（宣传片用，四段各自独立、失败只重录那一段）：
@@ -84,6 +85,7 @@ const OUTPUT_NAME = {
   workflow: 'demo-workflow-canvas',
   knowledge: 'demo-knowledge-rag',
   skills: 'demo-skill-plaza',
+  groups: 'demo-group-chat',
   ppt: 'demo-ppt-generation',
   'ppt-preview': 'demo-ppt-result-preview',
   // 分段产物的名字带序号，拼接时按字典序就是成片顺序
@@ -2112,6 +2114,52 @@ async function demoSegTemplates(rec) {
 }
 
 // ---------------------------------------------------------------------------
+// 场景：智能体群聊
+// ---------------------------------------------------------------------------
+async function demoGroups(rec) {
+  const token = await apiLogin()
+  await loginByToken(rec, token)
+
+  await rec.goto(FRONTEND + '/groups', 3200)
+  await rec.caption('① 智能体群聊：一个任务，多个成员接力')
+  await rec.waitForText('上线方案小组', 20000)
+  await sleep(1000)
+  rec.mark('groups-list')
+
+  await rec.clickText('上线方案小组', { tag: '[role="button"]', partial: true })
+  await sleep(2400)
+  rec.mark('group-open')
+  await rec.caption('② 路由可见：谁接任务、为什么接、置信度')
+
+  // 消息区是内部滚动容器，滚到底部把接力链路和协作汇总露出来
+  await rec.evaluate(`(() => {
+    const el = [...document.querySelectorAll('*')].find(e =>
+      typeof e.className === 'string' &&
+      e.className.includes('overflow-y-auto') &&
+      e.scrollHeight > e.clientHeight + 200 &&
+      e.clientHeight > 300)
+    if (el) el.scrollTop = el.scrollHeight
+  })()`)
+  await sleep(1400)
+  rec.mark('chain')
+  await rec.caption('③ 协作接力：产品 → 技术 → 合规，最后自动汇总')
+
+  await rec.clickText('群设置', { tag: 'button' })
+  await sleep(1500)
+  rec.mark('settings')
+  await rec.caption('④ 群设置：成员、协作接力、自动补人上限')
+  await rec.clickText('×', { tag: 'button' })
+  await sleep(800)
+
+  await rec.typeInto('textarea', '@合规', 90)
+  await sleep(1200)
+  rec.mark('mention')
+  await rec.caption('⑤ 输入 @ 指定成员接手')
+  await sleep(1000)
+  await rec.caption(null)
+}
+
+// ---------------------------------------------------------------------------
 // 主流程
 // ---------------------------------------------------------------------------
 const SCENARIOS = {
@@ -2119,6 +2167,7 @@ const SCENARIOS = {
   workflow: demoWorkflow,
   knowledge: demoKnowledge,
   skills: demoSkills,
+  groups: demoGroups,
   ppt: demoPpt,
   'ppt-preview': demoPptPreview,
   screens: demoScreens,
@@ -2142,6 +2191,8 @@ const GIF_SPEC = {
   knowledge: { from: 'kb-result', pre: 6, duration: 14 },
   // 技能场景的看点落在"产物曝光"上：截取生成结束前后那一段
   skills: { from: 'skill-done', pre: 7, duration: 12 },
+  // 群聊的看点是接力链路和汇总出现的那一刻
+  groups: { from: 'chain', pre: 2, duration: 14 },
   // PPT 那段最出彩的是产物出现的一刻
   ppt: { from: 'ppt-done', pre: 4, duration: 15 },
   // 逐页预览：取最后几页，翻页最密集

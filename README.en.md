@@ -343,6 +343,13 @@ Pull several agents into one room, send a task, and let the system decide who ta
 who fills the gaps, and who wraps up. This is the capability that sets AgentFlow apart
 from single-agent chat.
 
+Routing decision → chain collaboration → automatic summary → group settings and @ mentions,
+all in one clip:
+
+<img src="assets/gifs/demo-group-chat.gif" alt="Agent group chat demo" width="900">
+
+<p align="center"><a href="assets/videos/demo-group-chat.mp4">▶ Full recording</a></p>
+
 ### How to use
 
 1. Open **Groups** in the sidebar, click **New**, and pick a few agents
