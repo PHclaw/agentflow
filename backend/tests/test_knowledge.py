@@ -56,6 +56,77 @@ class TestKnowledgeAPI:
         assert kb["status"] == "empty"
 
     @pytest.mark.asyncio
+    async def test_list_knowledge_bases_uses_constant_queries(
+        self,
+        async_db,
+        test_user,
+        test_knowledge_base: KnowledgeBase,
+        monkeypatch,
+    ):
+        """多个知识库的文档/分块统计必须一次聚合完成，不再 N+1。"""
+        from app.api.knowledge import list_knowledge_bases
+        from app.models.document import Document
+
+        for kb_id in ("test-kb-002", "test-kb-003"):
+            async_db.add(
+                KnowledgeBase(
+                    id=kb_id,
+                    agent_id="test-agent-001",
+                    user_id=test_user.external_id,
+                    name=kb_id,
+                )
+            )
+        await async_db.flush()
+        async_db.add_all(
+            [
+                Document(
+                    kb_id=test_knowledge_base.id,
+                    filename="a.txt",
+                    file_type="txt",
+                    chunk_count=2,
+                    status="done",
+                ),
+                Document(
+                    kb_id="test-kb-002",
+                    filename="b.txt",
+                    file_type="txt",
+                    chunk_count=3,
+                    status="done",
+                ),
+                Document(
+                    kb_id="test-kb-002",
+                    filename="c.txt",
+                    file_type="txt",
+                    chunk_count=4,
+                    status="done",
+                ),
+            ]
+        )
+        await async_db.commit()
+
+        calls = []
+        real_execute = async_db.execute
+
+        async def counting_execute(stmt, *args, **kwargs):
+            calls.append(stmt)
+            return await real_execute(stmt, *args, **kwargs)
+
+        monkeypatch.setattr(async_db, "execute", counting_execute)
+
+        result = await list_knowledge_bases(db=async_db, user_id=test_user.external_id)
+
+        # 一条查知识库，一条聚合统计，与知识库数量无关
+        assert len(calls) == 2
+        by_id = {item["id"]: item for item in result["knowledge_bases"]}
+        assert by_id["test-kb-001"]["document_count"] == 1
+        assert by_id["test-kb-001"]["chunk_count"] == 2
+        assert by_id["test-kb-001"]["status"] == "ready"
+        assert by_id["test-kb-002"]["document_count"] == 2
+        assert by_id["test-kb-002"]["chunk_count"] == 7
+        assert by_id["test-kb-003"]["document_count"] == 0
+        assert by_id["test-kb-003"]["status"] == "empty"
+
+    @pytest.mark.asyncio
     async def test_create_knowledge_base(
         self,
         async_client: AsyncClient,

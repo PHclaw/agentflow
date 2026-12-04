@@ -101,18 +101,28 @@ async def list_knowledge_bases(
     result = await db.execute(stmt)
     kbs = result.scalars().all()
 
-    # 统计每个知识库的文档数量
+    # 一次聚合拿到所有知识库的文档数 / 分块数。
+    # 旧实现每个库查两次，知识库一多就是 N+1，列表页会被统计查询拖慢。
+    stats: dict = {}
+    if kbs:
+        kb_ids = [kb.id for kb in kbs]
+        stat_result = await db.execute(
+            select(
+                Document.kb_id,
+                func.count(Document.id),
+                func.coalesce(func.sum(Document.chunk_count), 0),
+            )
+            .where(Document.kb_id.in_(kb_ids))
+            .group_by(Document.kb_id)
+        )
+        stats = {
+            kb_id: (int(count), int(chunks or 0))
+            for kb_id, count, chunks in stat_result.all()
+        }
+
     kb_list = []
     for kb in kbs:
-        doc_count = await db.scalar(
-            select(func.count(Document.id)).where(Document.kb_id == kb.id)
-        ) or 0
-        # 知识块数：此前列表接口不返回它，前端只能显示「0 个知识块」
-        chunk_count = await db.scalar(
-            select(func.coalesce(func.sum(Document.chunk_count), 0)).where(
-                Document.kb_id == kb.id
-            )
-        ) or 0
+        doc_count, chunk_count = stats.get(kb.id, (0, 0))
         kb_list.append({
             "id": kb.id,
             "name": kb.name,
