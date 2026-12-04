@@ -48,14 +48,25 @@ Runs on SQLite out of the box, so a single machine is enough — and every byte 
 
 ## 📖 Table of contents
 
-- [Product demo](#️-product-demo)　·　[Screenshots](#️-screenshots)
+- [Why AgentFlow](#-why-agentflow)　·　[Product demo](#️-product-demo)
+- [Screenshots](#️-screenshots)　·　[Agent group chat](#-agent-group-chat-multi-agent-collaboration)
 - [Features](#-features)　·　[Built-in skills](#-built-in-skills)
-- [Agent group chat](#-agent-group-chat-multi-agent-collaboration)　·　[Features](#-features)
 - [Quick start](#-quick-start)　·　[Key configuration](#️-key-configuration)
 - [Architecture](#️-architecture)　·　[Project layout](#-project-layout)
 - [How it differs from Dify / Coze](#️-how-it-differs-from-dify--coze)
 - [Roadmap](#️-roadmap)　·　[Contributing](#-contributing)
 - [Disclaimer](#️-disclaimer)　·　[License](#-license)　·　[Support](#-support)
+
+---
+
+## 🎯 Why AgentFlow
+
+| Capability | What it solves | See it |
+|:--|:--|:--|
+| 💬 **Multi-agent group chat** | Route one task to the best-fit member, chain their work, and surface conflicts automatically — like real teammates | [Group chat demo](#️-product-demo) |
+| 🛠️ **Work mode** | PiAgent really reads/writes the workspace and hands back PPT / Excel / image files as downloadable artifacts, not a "pretend" result | [Chat-to-PPT](#️-product-demo) |
+| 📚 **Knowledge-base RAG** | Upload once, chunk automatically, recall by relevance, and highlight matched snippets in the UI | [Knowledge search](#️-screenshots) |
+| 🐳 **Self-hosted** | Runs on SQLite out of the box; `docker compose` is all it takes, and all data stays on your machine | [Quick start](#-quick-start) |
 
 ---
 
@@ -71,6 +82,39 @@ Landing page → sign in → pick a template from the marketplace → create an 
 
 <p align="center"><a href="assets/videos/demo-product-tour.mp4">▶ Full recording</a></p>
 
+<table>
+<tr>
+<td width="50%" valign="top">
+
+<h3 align="center">② Multi-agent group chat</h3>
+
+<p align="center"><img src="assets/gifs/preview-group-chat.gif" alt="Multi-agent group chat preview" width="100%"></p>
+
+<p align="center">One task, many agents. Each one sees the whole chain, not just the previous message.</p>
+
+<p align="center">
+  <a href="assets/videos/demo-group-chat.mp4">▶ Feature demo</a> &nbsp;·&nbsp;
+  <a href="assets/videos/demo-group-chat-tour.mp4">▶ Full walkthrough</a>
+</p>
+
+</td>
+<td width="50%" valign="top">
+
+<h3 align="center">③ One sentence to a PPT</h3>
+
+<p align="center"><img src="assets/gifs/preview-ppt.gif" alt="Chat-to-PPT preview" width="100%"></p>
+
+<p align="center">Work mode really reads/writes the workspace and hands back PPT / image files as downloadable artifacts.</p>
+
+<p align="center">
+  <a href="assets/videos/demo-ppt-generation.mp4">▶ Full conversation</a> &nbsp;·&nbsp;
+  <a href="assets/videos/demo-ppt-result-preview.mp4">▶ Page-by-page preview</a>
+</p>
+
+</td>
+</tr>
+</table>
+
 ### Up and running in 30 seconds
 
 ```bash
@@ -83,20 +127,9 @@ docker compose up -d --build
 Open `http://localhost:3000` and sign up, then go to Settings → Model Config and drop in any OpenAI-compatible endpoint. See [Quick start](#-quick-start) and the [Deployment guide](docs/DEPLOYMENT.md).
 
 <details>
-<summary><b>More demos</b>: chat-to-PPT · drag-and-drop workflows · paste a table get a chart · knowledge-base search · tool calls (5 clips)</summary>
+<summary><b>More demos</b>: drag-and-drop workflows · paste a table get a chart · knowledge-base search · tool calls (4 clips)</summary>
 
-<h3 align="center">② One sentence to a PPT — end-to-end delivery</h3>
-
-Describe what you need in the chat box. The Agent reads its own workspace, writes code, runs scripts, and hands the result back as a **downloadable attachment**.
-
-<img src="assets/gifs/demo-ppt-generation.gif" alt="Chat-to-PPT flow" width="900">
-
-<p align="center">
-  <a href="assets/videos/demo-ppt-generation.mp4">▶ Full conversation</a> &nbsp;·&nbsp;
-  <a href="assets/videos/demo-ppt-result-preview.mp4">▶ Page-by-page preview</a>
-</p>
-
-<h3 align="center">③ Building a workflow by dragging nodes</h3>
+<h3 align="center">④ Building a workflow by dragging nodes</h3>
 
 Pick nodes from the left panel onto the canvas, edit parameters on the right, save and it takes effect immediately — no code at any point.
 
@@ -107,7 +140,7 @@ Pick nodes from the left panel onto the canvas, edit parameters on the right, sa
   <a href="assets/videos/demo-workflow-build.mp4">▶ Wiring nodes together</a>
 </p>
 
-<h3 align="center">④ Skill marketplace: paste a table, get a chart</h3>
+<h3 align="center">⑤ Skill marketplace: paste a table, get a chart</h3>
 
 No need to tidy up the format first — messy tables with Chinese units are understood too. The chart shows up in the conversation seconds later, with the raw data and the script alongside.
 
@@ -115,7 +148,7 @@ No need to tidy up the format first — messy tables with Chinese units are unde
 
 <p align="center"><a href="assets/videos/demo-skill-plaza.mp4">▶ Full recording</a></p>
 
-<h3 align="center">⑤ Knowledge base: upload and semantic search</h3>
+<h3 align="center">⑥ Knowledge base: upload and semantic search</h3>
 
 Upload a document → automatic chunking and indexing → recall by relevance when you ask a question. Matched snippets are highlighted right in the UI.
 
@@ -123,7 +156,7 @@ Upload a document → automatic chunking and indexing → recall by relevance wh
 
 <p align="center"><a href="assets/videos/demo-knowledge-rag.mp4">▶ Full recording</a></p>
 
-<h3 align="center">⑥ Tool calls inside a conversation</h3>
+<h3 align="center">⑦ Tool calls inside a conversation</h3>
 
 While the Agent runs, a live "calling tool" line appears; only the current one stays on screen, and it hides itself as soon as the reply is done.
 
@@ -343,12 +376,7 @@ Pull several agents into one room, send a task, and let the system decide who ta
 who fills the gaps, and who wraps up. This is the capability that sets AgentFlow apart
 from single-agent chat.
 
-Routing decision → chain collaboration → automatic summary → group settings and @ mentions,
-all in one clip:
-
-<img src="assets/gifs/demo-group-chat.gif" alt="Agent group chat demo" width="900">
-
-<p align="center"><a href="assets/videos/demo-group-chat.mp4">▶ Full recording</a> · <a href="assets/videos/demo-group-chat-tour.mp4">▶ Full feature walkthrough (promo)</a></p>
+See the group chat card in [Product demo](#️-product-demo) above: <a href="assets/videos/demo-group-chat.mp4">full recording</a> · <a href="assets/videos/demo-group-chat-tour.mp4">full feature walkthrough (promo)</a>.
 
 ### How to use
 
