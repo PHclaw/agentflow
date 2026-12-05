@@ -13,6 +13,7 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import sessionmaker
 
 from app.core.config import settings
 from app.models.agent import Agent
@@ -730,4 +731,53 @@ class TestQuotaHelpers:
 
         await release(async_db, sub, Resource.MESSAGES, 99)
 
+        assert sub.messages_used == 0
+
+    @pytest.mark.asyncio
+    async def test_stale_sessions_do_not_lose_consumption(
+        self, async_db: AsyncSession, test_user: User
+    ):
+        """两个会话读到同一个旧值后扣减，最终必须累加两次。
+
+        旧实现是 ``setattr(sub, field, old + amount)``，两个请求同时读到 0
+        时会各自写 1，最终丢掉一次扣减，免费额度可以被绕过。
+        """
+        sub = await ensure_subscription(async_db, test_user.external_id)
+        await async_db.commit()
+
+        Session = sessionmaker(
+            bind=async_db.bind, class_=AsyncSession, expire_on_commit=False
+        )
+        async with Session() as db1, Session() as db2:
+            s1 = await db1.scalar(select(Subscription).where(Subscription.id == sub.id))
+            s2 = await db2.scalar(select(Subscription).where(Subscription.id == sub.id))
+            await consume(db1, s1, Resource.MESSAGES)
+            await db1.commit()
+            await consume(db2, s2, Resource.MESSAGES)
+            await db2.commit()
+
+        await async_db.refresh(sub)
+        assert sub.messages_used == 2
+
+    @pytest.mark.asyncio
+    async def test_stale_sessions_do_not_lose_release(
+        self, async_db: AsyncSession, test_user: User
+    ):
+        """并发释放也不能基于旧值把计数写回去。"""
+        sub = await ensure_subscription(async_db, test_user.external_id)
+        sub.messages_used = 3
+        await async_db.commit()
+
+        Session = sessionmaker(
+            bind=async_db.bind, class_=AsyncSession, expire_on_commit=False
+        )
+        async with Session() as db1, Session() as db2:
+            s1 = await db1.scalar(select(Subscription).where(Subscription.id == sub.id))
+            s2 = await db2.scalar(select(Subscription).where(Subscription.id == sub.id))
+            await release(db1, s1, Resource.MESSAGES, 2)
+            await db1.commit()
+            await release(db2, s2, Resource.MESSAGES, 2)
+            await db2.commit()
+
+        await async_db.refresh(sub)
         assert sub.messages_used == 0

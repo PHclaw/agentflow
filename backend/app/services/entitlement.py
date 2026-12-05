@@ -20,7 +20,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core.config import settings
@@ -262,13 +262,40 @@ async def check(db: AsyncSession, sub: Subscription, resource: Resource) -> None
 
 async def consume(db: AsyncSession, sub: Subscription, resource: Resource,
                   amount: int = 1) -> None:
-    """累加用量。调用方负责 commit。"""
+    """原子累加用量。调用方负责 commit。
+
+    不能直接 ``setattr(sub, field, old + amount)``：两个请求同时读到 old=0
+    时会各自写入 1，最终丢掉一次扣减。这里用 SQL 层 ``SET field = field + n``
+    让数据库串行累加，再把新值刷回 ORM 对象供调用方继续读取。
+    """
+    if amount <= 0:
+        return
     field = "agents_used" if resource is Resource.AGENTS else "messages_used"
-    setattr(sub, field, (getattr(sub, field) or 0) + amount)
+    column = getattr(Subscription, field)
+    await db.execute(
+        update(Subscription)
+        .where(Subscription.id == sub.id)
+        .values({field: func.coalesce(column, 0) + amount})
+    )
+    await db.refresh(sub)
 
 
 async def release(db: AsyncSession, sub: Subscription, resource: Resource,
                   amount: int = 1) -> None:
-    """释放配额（删除 Agent 时调用）。调用方负责 commit。"""
+    """原子释放配额（删除 Agent 时调用）。调用方负责 commit。"""
+    if amount <= 0:
+        return
     field = "agents_used" if resource is Resource.AGENTS else "messages_used"
-    setattr(sub, field, max(0, (getattr(sub, field) or 0) - amount))
+    column = getattr(Subscription, field)
+    current = func.coalesce(column, 0)
+    await db.execute(
+        update(Subscription)
+        .where(Subscription.id == sub.id)
+        .values({
+            field: case(
+                (current >= amount, current - amount),
+                else_=0,
+            )
+        })
+    )
+    await db.refresh(sub)
