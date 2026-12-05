@@ -42,6 +42,14 @@ const EXEC_MODE_LABEL: Record<'llm' | 'pi', string> = {
   pi: '工作模式',
 }
 
+const QUICK_REACTIONS = new Map([
+  ['👍', '点赞'],
+  ['🎉', '庆祝'],
+  ['❤️', '喜欢'],
+  ['😂', '笑哭'],
+  ['👀', '关注'],
+])
+
 function formatSize(bytes?: number): string {
   if (!bytes) return ''
   if (bytes < 1024) return `${bytes} B`
@@ -297,6 +305,7 @@ function UploadChip({
         onClick={onRemove}
         className="shrink-0 text-[11px] text-gray-400 hover:text-gray-700"
         title="移除"
+        aria-label={`移除附件 ${item.file.name}`}
       >
         ✕
       </button>
@@ -339,6 +348,8 @@ function ReactionBar({
         <button
           key={emoji}
           onClick={() => void onReact(emoji)}
+          aria-label={`「${QUICK_REACTIONS.get(emoji) ?? emoji}」回应，${info.n} 个`}
+          aria-pressed={info.mine}
           className={`rounded-full border px-1.5 py-0.5 text-[11px] transition ${
             info.mine
               ? 'border-brand-400 bg-brand-50 text-brand-700'
@@ -357,13 +368,14 @@ function ReactionBar({
       </button>
       {open && (
         <span className="flex gap-0.5">
-          {['👍', '🎉', '❤️', '😂', '👀'].map((e) => (
+          {Array.from(QUICK_REACTIONS, ([emoji, label]) => (
             <button
-              key={e}
-              onClick={() => { void onReact(e); setOpen(false) }}
+              key={emoji}
+              onClick={() => { void onReact(emoji); setOpen(false) }}
+              aria-label={`用「${label}」回应`}
               className="rounded-md px-1 py-0.5 text-sm hover:bg-gray-100"
             >
-              {e}
+              {emoji}
             </button>
           ))}
         </span>
@@ -431,7 +443,6 @@ export default function GroupChatPage() {
   const [editText, setEditText] = useState('')
   const [menuId, setMenuId] = useState<number | null>(null)
   const [mentionAll, setMentionAll] = useState(false)
-  const QUICK_EMOJIS = ['👍', '🎉', '❤️', '😂', '👀']
 
   // 待发送附件：上传中/成功/失败都在这个列表里，发送成功后清空
   const [uploads, setUploads] = useState<PendingUpload[]>([])
@@ -1207,6 +1218,7 @@ export default function GroupChatPage() {
                     }}
                     className="text-[11px] text-gray-300 opacity-0 transition hover:text-red-500 group-hover/item:opacity-100"
                     title="删除这个群聊"
+                    aria-label={`删除群聊 ${g.name}`}
                   >
                     ✕
                   </button>
@@ -1563,6 +1575,8 @@ export default function GroupChatPage() {
                         {m.meta?.edited && <span className="text-[10px] text-gray-400">已编辑</span>}
                         <button
                           onClick={() => { setMenuId(menuId === m.id ? null : m.id) }}
+                          aria-label="更多消息操作"
+                          aria-expanded={menuId === m.id}
                           className="text-[10.5px] text-gray-400 opacity-0 transition group-hover:opacity-100 hover:text-brand-600"
                         >
                           ⋯
@@ -1712,6 +1726,7 @@ export default function GroupChatPage() {
                     onClick={() => setReplyTo(null)}
                     className="text-gray-400 hover:text-gray-700"
                     title="取消引用"
+                    aria-label="取消引用"
                   >
                     ✕
                   </button>
@@ -1822,6 +1837,7 @@ export default function GroupChatPage() {
               <button
                 onClick={() => setShowSettings(false)}
                 className="text-gray-400 hover:text-gray-600 text-lg leading-none"
+                aria-label="关闭群设置"
               >
                 ×
               </button>
@@ -1902,12 +1918,15 @@ export default function GroupChatPage() {
                 <label className="flex items-center justify-between">
                   <span>
                     <span className="text-xs text-gray-700">协作接力</span>
-                    <span className="block text-[10px] text-gray-400 mt-0.5">
+                    <span id="group-collaboration-help" className="block text-[10px] text-gray-400 mt-0.5">
                       关 = 一人接活；开 = 成员之间依次补充对方的结论
                     </span>
                   </span>
                   <button
                     onClick={() => void toggleCollaboration()}
+                    aria-label="协作接力"
+                    aria-describedby="group-collaboration-help"
+                    aria-pressed={collaborationMode === 'chain'}
                     className={`relative w-9 h-5 rounded-full transition ${
                       collaborationMode === 'chain' ? 'bg-brand-600' : 'bg-gray-300'
                     }`}
