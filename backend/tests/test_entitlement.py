@@ -5,17 +5,20 @@
 此前 Subscription.can_create_agent() / can_send_message() 是死代码，
 注册不建订阅、创建 Agent 和发消息也从不校验，这些用例把它钉住。
 """
+import asyncio
 import uuid
 from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from httpx import AsyncClient
+from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import sessionmaker
 
 from app.core.config import settings
+from app.core.database import get_db
+from app.main import app
 from app.models.agent import Agent
 from app.models.subscription import PlanType, Subscription
 from app.models.user import User
@@ -629,6 +632,83 @@ class TestMessageConsumptionOnChat:
             )
             assert resp.status_code == 200
             assert await self._used(async_db, test_user) == i + 1
+
+    @pytest.mark.asyncio
+    @patch("app.api.chat.IntegratedAgentRuntime")
+    async def test_concurrent_chat_requests_do_not_lose_usage(
+        self, mock_runtime_class, async_db: AsyncSession,
+        test_user: User, test_agent: Agent, auth_headers: dict,
+    ):
+        """同一用户并发发两条对话请求，两条都成功且 messages_used 必须精确累加为 2。
+
+        不能复用 ``async_client`` 的共享 Session：生产环境里每个请求都有独立的
+        ``AsyncSession``，共享 Session 会让两个请求拿到同一个 ORM 实例，
+        反而遮蔽掉「读到旧值后互相覆盖」的丢更新问题。
+        这里按请求分别开会话，并在模型调用处同步放行，保证两个请求都先读到
+        ``messages_used == 0`` 再执行 ``consume_quota``。
+        """
+        sub = await ensure_subscription(async_db, test_user.external_id)
+        await async_db.commit()
+
+        in_flight = 0
+        both_in_chat = asyncio.Event()
+
+        async def fake_chat(*args, **kwargs):
+            nonlocal in_flight
+            in_flight += 1
+            if in_flight >= 2:
+                both_in_chat.set()
+            await asyncio.wait_for(both_in_chat.wait(), timeout=5)
+            return "好的"
+
+        def make_runtime(*args, **kwargs):
+            mock_runtime = AsyncMock()
+            mock_runtime.initialize = AsyncMock()
+            mock_runtime.chat = AsyncMock(side_effect=fake_chat)
+            mock_runtime.get_stats = AsyncMock(return_value={})
+            mock_runtime.session = MagicMock()
+            mock_runtime.session.id = "sess-concurrent"
+            return mock_runtime
+
+        mock_runtime_class.side_effect = make_runtime
+
+        Session = sessionmaker(
+            bind=async_db.bind, class_=AsyncSession, expire_on_commit=False
+        )
+
+        async def override_get_db():
+            async with Session() as session:
+                yield session
+
+        previous_override = app.dependency_overrides.get(get_db)
+        app.dependency_overrides[get_db] = override_get_db
+        try:
+            transport = ASGITransport(app=app)
+            async with AsyncClient(transport=transport, base_url="http://test") as client:
+                r1, r2 = await asyncio.gather(
+                    client.post(
+                        f"/api/v1/chat/{test_agent.id}",
+                        json={"message": "并发消息 1"},
+                        headers=auth_headers,
+                    ),
+                    client.post(
+                        f"/api/v1/chat/{test_agent.id}",
+                        json={"message": "并发消息 2"},
+                        headers=auth_headers,
+                    ),
+                )
+        finally:
+            if previous_override is None:
+                app.dependency_overrides.pop(get_db, None)
+            else:
+                app.dependency_overrides[get_db] = previous_override
+
+        assert r1.status_code == 200, r1.text
+        assert r2.status_code == 200, r2.text
+        assert in_flight == 2
+
+        await async_db.refresh(sub)
+        assert sub.messages_used == 2
 
 
 class TestMeteringCoverage:
