@@ -2,6 +2,11 @@
 
 > 本页由 README 拆分而来，内容与代码同步维护。返回 [README](../README.md)。
 
+## 2026-12-06 — CI：README 演示 GIF 体积预算
+
+- **CI**：新增 `scripts/check_readme_gifs.py`，扫描中英文 README 的内联 GIF 引用，单个超过 800 KB 或合计超过 3 MB 时失败；CI 新增 Docs Checks job。
+- **文档**：`docs/DEVELOPMENT.md` 补充体积检查命令与轻量预览 GIF 生成建议。
+
 ## 2026-12-05 — 高并发：额度扣减改为原子更新
 
 - **修复**：`entitlement.consume` / `release` 改用 SQL 层原子 `UPDATE`，避免并发请求读到同一旧值后互相覆盖导致扣减丢失或释放写回旧计数。
