@@ -67,3 +67,18 @@ jobs:
 
       - name: Build
         run: npm run build
+
+  docs:
+    name: Docs Checks
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Check inline GIF budget
+        run: python scripts/check_readme_gifs.py
