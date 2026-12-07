@@ -553,6 +553,24 @@ export default function GroupChatPage() {
     return detail.members.filter((m) => m.name.toLowerCase().includes(q))
   }, [mentionQuery, detail])
 
+  // Esc 关闭最上层弹窗；编辑消息 / @ 选择器仍由输入框自己的 onKeyDown 优先处理。
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      if (editingId !== null) return
+      if (mentionQuery !== null && mentionOptions.length > 0) return
+      if (showSettings) {
+        e.preventDefault()
+        setShowSettings(false)
+      } else if (showCreate) {
+        e.preventDefault()
+        setShowCreate(false)
+      }
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [editingId, mentionQuery, mentionOptions.length, showCreate, showSettings])
+
   const updateInput = useCallback((value: string) => {
     setInput(value)
     const at = value.lastIndexOf('@')
