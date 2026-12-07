@@ -12,9 +12,9 @@ python-multipart==0.0.34
 
 # Database
 sqlalchemy[asyncio]==2.1.9
-asyncpg>=0.29.0
+asyncpg>=0.32.0
 alembic==1.20.1
-pgvector>=0.2.3
+pgvector>=0.5.1
 aiosqlite==0.22.1
 
 # Auth
