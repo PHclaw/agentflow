@@ -2,6 +2,10 @@
 
 > 本页由 README 拆分而来，内容与代码同步维护。返回 [README](../README.md)。
 
+## 2026-12-07 — 前端：群聊弹窗支持 Esc 关闭
+
+- **修复**：建群弹窗和群设置弹窗支持按 `Esc` 关闭；同时打开时只关闭最上层，且不会打断消息编辑和 @ 成员选择器的 Escape 行为。
+
 ## 2026-12-06 — CI：README 演示 GIF 体积预算
 
 - **CI**：新增 `scripts/check_readme_gifs.py`，扫描中英文 README 的内联 GIF 引用，单个超过 800 KB 或合计超过 3 MB 时失败；CI 新增 Docs Checks job。
