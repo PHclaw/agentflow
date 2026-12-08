@@ -2,6 +2,10 @@
 
 > 本页由 README 拆分而来，内容与代码同步维护。返回 [README](../README.md)。
 
+## 2026-12-08 — 文档：新增 Release 检查清单
+
+- **文档**：新增 `docs/RELEASE_CHECKLIST.md`，覆盖 CHANGELOG、双语 README、GIF 体积预算、social preview 上传、Demo / 文档链接、Release notes 与发布后流量复盘；中英文 README 文档区已加入入口。
+
 ## 2026-12-07 — 前端：群聊弹窗支持 Esc 关闭
 
 - **修复**：建群弹窗和群设置弹窗支持按 `Esc` 关闭；同时打开时只关闭最上层，且不会打断消息编辑和 @ 成员选择器的 Escape 行为。

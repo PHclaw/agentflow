@@ -482,6 +482,7 @@ The full comparison lives in **[How it differs from Dify / Coze](docs/COMPARISON
 | [Deployment guide](docs/DEPLOYMENT.md) | Docker · Nginx reverse proxy · database backup |
 | [API reference](docs/API.md) | REST endpoints · auth · error handling |
 | [Development guide](docs/DEVELOPMENT.md) | Tests · database migrations · UI diagnostic scripts |
+| [Release checklist](docs/RELEASE_CHECKLIST.md) | Changelog · demo assets · social preview · post-release checks |
 | [FAQ](docs/FAQ.md) | Models · RAG · self-hosting · billing |
 | [Changelog](docs/CHANGELOG.md) | Version history and roadmap |
 | [Security policy](SECURITY.md) | Vulnerability reporting · responsible disclosure credits |
