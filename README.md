@@ -475,6 +475,7 @@ agentflow/
 | [部署指南](docs/DEPLOYMENT.md) | Docker · Nginx 反向代理 · 数据库备份 |
 | [API 文档](docs/API.md) | REST 端点 · 认证 · 错误处理 |
 | [开发指南](docs/DEVELOPMENT.md) | 测试 · 数据库迁移 · UI 诊断脚本 |
+| [Release 检查清单](docs/RELEASE_CHECKLIST.md) | CHANGELOG · 演示素材 · Social preview · 发版验证 |
 | [常见问题](docs/FAQ.md) | 模型 · RAG · 自托管 · 计费 |
 | [更新日志](docs/CHANGELOG.md) | 版本变更记录与路线图 |
 | [安全政策](SECURITY.md) | 漏洞报告流程 · 负责任披露致谢 |
