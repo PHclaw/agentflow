@@ -50,6 +50,12 @@ const QUICK_REACTIONS = new Map([
   ['👀', '关注'],
 ])
 
+const EXAMPLE_PROMPTS = [
+  '给智能客服产品做一套上线方案',
+  '整理一份竞品分析报告',
+  '总结这次会议并列出待办',
+]
+
 function formatSize(bytes?: number): string {
   if (!bytes) return ''
   if (bytes < 1024) return `${bytes} B`
@@ -457,6 +463,7 @@ export default function GroupChatPage() {
   const [newMode, setNewMode] = useState('auto')
 
   const scrollRef = useRef<HTMLDivElement>(null)
+  const composerRef = useRef<HTMLTextAreaElement>(null)
   const abortRef = useRef<AbortController | null>(null)
 
   const scrollToBottom = useCallback(() => {
@@ -1344,6 +1351,21 @@ export default function GroupChatPage() {
                   <p className="text-[11px] text-gray-400 mt-1">
                     系统会从 {detail.members.length} 位成员里挑一个最合适的来接手
                   </p>
+                  <div className="mt-4 flex flex-wrap justify-center gap-2">
+                    {EXAMPLE_PROMPTS.map((prompt) => (
+                      <button
+                        key={prompt}
+                        type="button"
+                        onClick={() => {
+                          updateInput(prompt)
+                          composerRef.current?.focus()
+                        }}
+                        className="rounded-full border border-gray-200 bg-white px-3 py-1.5 text-[11px] text-gray-500 transition hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700"
+                      >
+                        {prompt}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               )}
 
@@ -1784,6 +1806,7 @@ export default function GroupChatPage() {
 
               <div className="flex items-end gap-2">
                 <textarea
+                  ref={composerRef}
                   value={input}
                   onChange={(e) => updateInput(e.target.value)}
                   onKeyDown={(e) => {

@@ -2,6 +2,10 @@
 
 > 本页由 README 拆分而来，内容与代码同步维护。返回 [README](../README.md)。
 
+## 2026-12-09 — 前端：群聊空状态示例任务
+
+- **体验**：群聊空状态新增 3 个示例任务按钮，点击后填入输入框并聚焦，不自动发送；群里已有消息后自动隐藏。
+
 ## 2026-12-08 — 文档：新增 Release 检查清单
 
 - **文档**：新增 `docs/RELEASE_CHECKLIST.md`，覆盖 CHANGELOG、双语 README、GIF 体积预算、social preview 上传、Demo / 文档链接、Release notes 与发布后流量复盘；中英文 README 文档区已加入入口。
