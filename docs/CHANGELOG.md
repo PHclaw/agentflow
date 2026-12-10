@@ -18,6 +18,11 @@
 - **维护**：新增 `backend/app/core/timeutil.py` 的 `utcnow()`（naive UTC，保持现有数据库语义），替换生产代码与测试中的 22 处 `datetime.utcnow()`。
 - **CI**：后端与文档 job 升级到 Python 3.13；pytest 对 `datetime.utcnow()` 的 DeprecationWarning 直接报错，防止回退。
 
+## 2026-12-10 — 前端：表单控件关联 label 与错误提示
+
+- **无障碍**：共享的 `Input`、`Textarea`、`Select` 用 `useId()` 生成 id，`label` 通过 `htmlFor` 关联控件：点击标签即可聚焦，读屏能读出字段名；出错时设置 `aria-invalid`，`aria-describedby` 指向错误提示（无错误时指向 hint）。调用方自己传的 `id` 和 `aria-describedby` 会保留；必填星号对读屏隐藏，必填状态仍由 `required` 表达。
+- **注册页**：邮箱验证码输入框的标签和下方说明同样关联到输入框。视觉样式不变。
+
 ## 2026-12-10 — 前端：Modal 增加 dialog 语义与焦点管理
 
 - **无障碍**：`Modal` 面板增加 `role="dialog"`、`aria-modal`、`aria-labelledby` / `aria-describedby`；`ConfirmModal` 的标题与消息同样关联。

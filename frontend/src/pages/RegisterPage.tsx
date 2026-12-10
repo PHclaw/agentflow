@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useId, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Button } from '../components/ui/Button'
 import { Input } from '../components/ui/Input'
@@ -27,6 +27,8 @@ export default function RegisterPage() {
    * 界面就会教用户一个错的数，用户按它掐时间就会白等一趟过期的码。
    */
   const [codeTtlMinutes, setCodeTtlMinutes] = useState(10)
+  // The code field renders its own label and hint, so link them to the input here
+  const codeFieldId = useId()
   const { setUser, setToken } = useAuthStore()
   const { addToast } = useToastStore()
   const navigate = useNavigate()
@@ -143,13 +145,15 @@ export default function RegisterPage() {
 
             {/* 验证码：输入框与「获取验证码」并排，高度对齐输入框（label 自行渲染） */}
             <div className="space-y-1.5">
-              <label className="block text-sm font-medium text-slate-700">
+              <label htmlFor={codeFieldId} className="block text-sm font-medium text-slate-700">
                 邮箱验证码
-                <span className="text-red-500 ml-1">*</span>
+                <span className="text-red-500 ml-1" aria-hidden="true">*</span>
               </label>
               <div className="flex gap-2">
                 <div className="flex-1">
                   <Input
+                    id={codeFieldId}
+                    aria-describedby={`${codeFieldId}-hint`}
                     type="text"
                     inputMode="numeric"
                     autoComplete="one-time-code"
@@ -172,7 +176,7 @@ export default function RegisterPage() {
                   {countdown > 0 ? `${countdown}s 后重发` : '获取验证码'}
                 </Button>
               </div>
-              <p className="text-sm text-slate-500">
+              <p id={`${codeFieldId}-hint`} className="text-sm text-slate-500">
                 {codeSentTo
                   ? `验证码已发送至 ${codeSentTo}，${codeTtlMinutes} 分钟内有效`
                   : `验证码会发送到上面的邮箱，${codeTtlMinutes} 分钟内有效`}
