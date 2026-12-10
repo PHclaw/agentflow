@@ -1,7 +1,11 @@
-import React, { useEffect, useCallback } from 'react'
+import React, { useEffect, useCallback, useId, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 import clsx from 'clsx'
+
+// 可聚焦元素选择器（初始聚焦与焦点陷阱共用）
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
 interface ModalProps {
   isOpen: boolean
@@ -14,6 +18,9 @@ interface ModalProps {
   closeOnOverlay?: boolean
   closeOnEscape?: boolean
   className?: string
+  // 覆盖自动生成的标题 / 描述 id（ConfirmModal 这类自带标题的调用方用）
+  labelledBy?: string
+  describedBy?: string
 }
 
 /**
@@ -67,7 +74,16 @@ export function Modal({
   closeOnOverlay = true,
   closeOnEscape = true,
   className,
+  labelledBy,
+  describedBy,
 }: ModalProps) {
+  const panelRef = useRef<HTMLDivElement>(null)
+  // 打开前的焦点元素，关闭时归还
+  const previouslyFocusedRef = useRef<HTMLElement | null>(null)
+  // 标题 / 描述 id 由 useId 生成，供 aria-labelledby / aria-describedby 引用
+  const titleId = useId()
+  const descriptionId = useId()
+
   // ESC 键关闭
   const handleEscape = useCallback(
     (e: KeyboardEvent) => {
@@ -89,6 +105,60 @@ export function Modal({
       document.body.style.overflow = ''
     }
   }, [isOpen, handleEscape])
+
+  // 打开时把焦点移入面板（首个可聚焦元素，没有则面板本身），
+  // 关闭或卸载时归还给触发元素。只依赖 isOpen —— onClose 等新引用
+  // 不应在每次渲染时重新抢焦点。
+  useEffect(() => {
+    if (!isOpen) return
+
+    previouslyFocusedRef.current = document.activeElement as HTMLElement | null
+
+    // createPortal 同步挂载，effect 执行时面板 ref 已就绪
+    const panel = panelRef.current
+    if (panel) {
+      const firstFocusable = panel.querySelector<HTMLElement>(FOCUSABLE_SELECTOR)
+      ;(firstFocusable ?? panel).focus()
+    }
+
+    return () => {
+      const trigger = previouslyFocusedRef.current
+      if (trigger && document.contains(trigger) && typeof trigger.focus === 'function') {
+        trigger.focus()
+      }
+    }
+  }, [isOpen])
+
+  // Tab / Shift+Tab 在面板内循环，焦点不跑到背后的页面
+  const handlePanelKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== 'Tab') return
+
+    const panel = panelRef.current
+    if (!panel) return
+
+    const focusable = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))
+    if (focusable.length === 0) {
+      e.preventDefault()
+      panel.focus()
+      return
+    }
+
+    const first = focusable[0]
+    const last = focusable[focusable.length - 1]
+    const active = document.activeElement
+    // 焦点在面板外（或落在面板本身）时，也拉回面板内
+    const isOutside = !panel.contains(active) || active === panel
+
+    if (e.shiftKey) {
+      if (isOutside || active === first) {
+        e.preventDefault()
+        last.focus()
+      }
+    } else if (isOutside || active === last) {
+      e.preventDefault()
+      first.focus()
+    }
+  }
 
   if (!isOpen) return null
 
@@ -121,6 +191,12 @@ export function Modal({
       */}
       <div className="relative flex min-h-full items-end justify-center sm:items-center sm:p-4">
         <div
+          ref={panelRef}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby={labelledBy ?? (title ? titleId : undefined)}
+          aria-describedby={describedBy ?? (description ? descriptionId : undefined)}
+          tabIndex={-1}
           className={clsx(
             'relative flex w-full flex-col bg-white dark:bg-slate-900',
             'shadow-2xl',
@@ -134,6 +210,7 @@ export function Modal({
             className
           )}
           onClick={(e) => e.stopPropagation()}
+          onKeyDown={handlePanelKeyDown}
         >
           {/*
             拖拽把手。只给手机 —— 它是「这块可以往下收」的唯一视觉暗示，
@@ -152,12 +229,18 @@ export function Modal({
             <div className="flex items-start justify-between gap-4 px-4 pt-2 pb-0 sm:p-6 sm:pb-0 shrink-0">
               <div className="min-w-0">
                 {title && (
-                  <h2 className="text-lg sm:text-xl font-semibold text-slate-900 dark:text-white break-words">
+                  <h2
+                    id={titleId}
+                    className="text-lg sm:text-xl font-semibold text-slate-900 dark:text-white break-words"
+                  >
                     {title}
                   </h2>
                 )}
                 {description && (
-                  <p className="mt-1 text-sm text-slate-500 dark:text-slate-400 break-words">
+                  <p
+                    id={descriptionId}
+                    className="mt-1 text-sm text-slate-500 dark:text-slate-400 break-words"
+                  >
                     {description}
                   </p>
                 )}
@@ -220,6 +303,10 @@ export function ConfirmModal({
   variant = 'danger',
   loading = false,
 }: ConfirmModalProps) {
+  // 标题 / 消息 id：Modal 的面板用它们做 aria-labelledby / aria-describedby
+  const titleId = useId()
+  const messageId = useId()
+
   const variantStyles = {
     danger: 'bg-red-500 hover:bg-red-600 focus:ring-red-500',
     warning: 'bg-amber-500 hover:bg-amber-600 focus:ring-amber-500',
@@ -227,7 +314,14 @@ export function ConfirmModal({
   }
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} size="sm" showClose={false}>
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      size="sm"
+      showClose={false}
+      labelledBy={titleId}
+      describedBy={messageId}
+    >
       <div className="text-center">
         <div
           className={clsx(
@@ -254,8 +348,15 @@ export function ConfirmModal({
           )}
         </div>
 
-        <h3 className="text-lg font-semibold text-slate-900 dark:text-white mb-2">{title}</h3>
-        <p className="text-sm text-slate-500 dark:text-slate-400 mb-6">{message}</p>
+        <h3
+          id={titleId}
+          className="text-lg font-semibold text-slate-900 dark:text-white mb-2"
+        >
+          {title}
+        </h3>
+        <p id={messageId} className="text-sm text-slate-500 dark:text-slate-400 mb-6">
+          {message}
+        </p>
 
         {/* 手机上并排两个按钮各占一半，点击区足够宽；这里的 flex-1 已经保证 */}
         <div className="flex gap-3">

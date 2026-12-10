@@ -2,6 +2,11 @@
 
 > 本页由 README 拆分而来，内容与代码同步维护。返回 [README](../README.md)。
 
+## 2026-12-10 — 前端：Modal 增加 dialog 语义与焦点管理
+
+- **无障碍**：`Modal` 面板增加 `role="dialog"`、`aria-modal`、`aria-labelledby` / `aria-describedby`；`ConfirmModal` 的标题与消息同样关联。
+- **焦点管理**：打开时焦点移入面板，Tab / Shift+Tab 在面板内循环，关闭后焦点回到触发按钮；原有 Esc 与遮罩关闭行为不变。
+
 ## 2026-12-10 — 修复：知识库重建读取错误 metadata 字段
 
 - **修复**：`_rebuild_vector_store()` 改为读取 `DocumentChunk.chunk_metadata`，兼容 dict / JSON 字符串；此前读取 `c.metadata` 会拿到 SQLAlchemy 的 `MetaData` 对象，删除文档后重建向量库可能直接报错。
