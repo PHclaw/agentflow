@@ -594,7 +594,12 @@ class KnowledgeService:
         )
 
         texts = [c.content for c in chunks]
-        metadatas = [json.loads(c.metadata) if c.metadata else {} for c in chunks]
+        metadatas = []
+        for chunk in chunks:
+            metadata = chunk.chunk_metadata or {}
+            if isinstance(metadata, str):
+                metadata = json.loads(metadata)
+            metadatas.append(metadata)
 
         await run_in_threadpool(
             vector_store.add_texts, texts=texts, metadatas=metadatas
