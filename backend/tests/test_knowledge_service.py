@@ -11,7 +11,6 @@ from datetime import datetime
 
 import pytest
 
-from app.core.config import settings
 from app.models.document import Document, DocumentChunk
 from app.services.knowledge import KnowledgeService, cosine_similarity
 
@@ -124,3 +123,78 @@ class TestDocumentsAndStats:
 
         assert stats["document_count"] == 0
         assert stats["total_size"] == 0
+
+
+class TestRebuildVectorStore:
+    """删除文档后的向量库重建。"""
+
+    @pytest.mark.asyncio
+    async def test_uses_chunk_metadata_for_vector_store(
+        self, async_db, test_knowledge_base, monkeypatch
+    ):
+        """读取 chunk_metadata，而不是 SQLAlchemy 声明的 metadata 对象。"""
+        kb_id = test_knowledge_base.id
+        doc = Document(
+            kb_id=kb_id,
+            filename="a.txt",
+            file_type="txt",
+            file_size=10,
+            status="done",
+        )
+        async_db.add(doc)
+        await async_db.commit()
+
+        async_db.add_all([
+            DocumentChunk(
+                document_id=doc.id,
+                kb_id=kb_id,
+                chunk_index=0,
+                content="第一段",
+                chunk_metadata={"source": "dict.txt", "chunk_index": 0},
+            ),
+            DocumentChunk(
+                document_id=doc.id,
+                kb_id=kb_id,
+                chunk_index=1,
+                content="第二段",
+                chunk_metadata='{"source": "json.txt", "chunk_index": 1}',
+            ),
+        ])
+        await async_db.commit()
+
+        service = KnowledgeService(db=async_db, kb_id=kb_id)
+        captured = {}
+
+        class FakeVectorStore:
+            def delete_collection(self):
+                pass
+
+            def add_texts(self, texts, metadatas):
+                captured["texts"] = texts
+                captured["metadatas"] = metadatas
+
+        fake_store = FakeVectorStore()
+
+        async def fake_get_or_create(_kb_id):
+            return fake_store
+
+        async def fake_save(_kb_id, _vector_store):
+            captured["saved"] = True
+
+        async def run_now(fn, *args, **kwargs):
+            return fn(*args, **kwargs)
+
+        monkeypatch.setattr(service, "_get_embeddings", lambda: object())
+        monkeypatch.setattr(service, "_get_or_create_vector_store", fake_get_or_create)
+        monkeypatch.setattr(service, "_save_vector_store", fake_save)
+        monkeypatch.setattr("app.services.knowledge.run_in_threadpool", run_now)
+        monkeypatch.setattr("app.services.knowledge.Chroma", lambda *args, **kwargs: fake_store)
+
+        await service._rebuild_vector_store(kb_id)
+
+        assert captured["texts"] == ["第一段", "第二段"]
+        assert captured["metadatas"] == [
+            {"source": "dict.txt", "chunk_index": 0},
+            {"source": "json.txt", "chunk_index": 1},
+        ]
+        assert captured["saved"] is True

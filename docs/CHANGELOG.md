@@ -2,6 +2,11 @@
 
 > 本页由 README 拆分而来，内容与代码同步维护。返回 [README](../README.md)。
 
+## 2026-12-10 — 修复：知识库重建读取错误 metadata 字段
+
+- **修复**：`_rebuild_vector_store()` 改为读取 `DocumentChunk.chunk_metadata`，兼容 dict / JSON 字符串；此前读取 `c.metadata` 会拿到 SQLAlchemy 的 `MetaData` 对象，删除文档后重建向量库可能直接报错。
+- **测试**：新增回归测试，验证 dict 与 JSON 字符串两种历史元数据都能正确传给 `add_texts`。
+
 ## 2026-12-09 — 前端：群聊空状态示例任务
 
 - **体验**：群聊空状态新增 3 个示例任务按钮，点击后填入输入框并聚焦，不自动发送；群里已有消息后自动隐藏。
