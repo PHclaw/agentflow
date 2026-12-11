@@ -18,6 +18,9 @@ python_files = ["test_*.py"]
 python_classes = ["Test*"]
 python_functions = ["test_*"]
 addopts = "-v --tb=short"
+filterwarnings = [
+    "error:.*datetime\\.datetime\\.utcnow\\(\\) is deprecated.*:DeprecationWarning",
+]
 
 [tool.coverage.run]
 source = ["app"]

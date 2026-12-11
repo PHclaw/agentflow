@@ -16,6 +16,7 @@ from app.services.prompt_utils import extract_variables
 logger = get_logger("skillstore")
 
 from app.core.paths import skills_root as _skills_root_path
+from app.core.timeutil import utcnow
 
 SKILL_FILENAME = "SKILL.md"
 
@@ -281,7 +282,7 @@ def load_skill_from_dir(folder: Path) -> FileSkill | None:
     published = _parse_dt(meta.get("publishedAt") or meta.get("published_at"))
     created = _parse_dt(meta.get("createdAt") or meta.get("created_at")) or published
     updated = _parse_dt(meta.get("updatedAt") or meta.get("updated_at")) or created
-    now = datetime.utcnow()
+    now = utcnow()
 
     return FileSkill(
         id=skill_id,
@@ -741,7 +742,7 @@ def save_skill(skill: FileSkill) -> FileSkill:
     folder = skills_root() / slug
     folder.mkdir(parents=True, exist_ok=True)
     skill.root = folder.resolve()
-    skill.updated_at = datetime.utcnow()
+    skill.updated_at = utcnow()
     if not skill.created_at:
         skill.created_at = skill.updated_at
     path = folder / SKILL_FILENAME
@@ -762,7 +763,7 @@ def delete_skill(skill_id: str, *, purge: bool = False) -> bool:
         invalidate_cache(skill_id)
         return True
     skill.status = "deprecated"
-    skill.updated_at = datetime.utcnow()
+    skill.updated_at = utcnow()
     save_skill(skill)
     return True
 

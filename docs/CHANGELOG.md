@@ -2,6 +2,11 @@
 
 > 本页由 README 拆分而来，内容与代码同步维护。返回 [README](../README.md)。
 
+## 2026-12-11 — 维护：清理 datetime.utcnow()
+
+- **维护**：新增 `backend/app/core/timeutil.py` 的 `utcnow()`（naive UTC，保持现有数据库语义），替换生产代码与测试中的 22 处 `datetime.utcnow()`。
+- **CI**：后端与文档 job 升级到 Python 3.13；pytest 对 `datetime.utcnow()` 的 DeprecationWarning 直接报错，防止回退。
+
 ## 2026-12-10 — 前端：Modal 增加 dialog 语义与焦点管理
 
 - **无障碍**：`Modal` 面板增加 `role="dialog"`、`aria-modal`、`aria-labelledby` / `aria-describedby`；`ConfirmModal` 的标题与消息同样关联。
