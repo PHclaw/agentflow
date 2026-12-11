@@ -3,12 +3,12 @@ from __future__ import annotations
 
 import re
 import time
-from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.timeutil import utcnow
 from app.logging_setup import get_logger
 from app.schemas import (
     AgentBuildRequest,
@@ -176,7 +176,7 @@ async def create_agent(
 
     payload = payload.model_copy(update={"model": require_known_model(payload.model)})
     slug = allocate_slug(payload.name)
-    now = datetime.utcnow()
+    now = utcnow()
     skill = FileSkill(
         id=slug,
         name=payload.name,
@@ -363,7 +363,7 @@ async def publish_agent(
     agent.version = new_version
     agent.changelog = changelog
     agent.status = "published"
-    agent.published_at = datetime.utcnow()
+    agent.published_at = utcnow()
     # 不再写入 mct_agent_versions
     return save_skill(agent)
 

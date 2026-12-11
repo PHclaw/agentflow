@@ -7,7 +7,6 @@ import re
 import time
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote_plus
@@ -15,6 +14,7 @@ from urllib.parse import quote_plus
 import httpx
 
 from app.core.paths import generated_root
+from app.core.timeutil import utcnow
 from app.logging_setup import get_logger
 
 logger = get_logger("academic")
@@ -230,7 +230,7 @@ def parse_search_request(text: str) -> dict[str, Any]:
     else:
         ny = re.search(r"近\s*(\d)\s*年", raw)
         if ny:
-            year = datetime.utcnow().year - int(ny.group(1)) + 1
+            year = utcnow().year - int(ny.group(1)) + 1
         else:
             ym = re.search(
                 r"(?:since|from|after|starting|>=)\s*(20\d{2})|(20\d{2})\s*(?:-|–|—|to)\b",
@@ -735,7 +735,7 @@ def _search_s2(query: str, *, limit: int, year: int | None) -> list[dict[str, An
         "fields": "title,authors,year,citationCount,externalIds,openAccessPdf,url,venue,publicationVenue,abstract",
     }
     if year:
-        params["year"] = f"{year}-{datetime.utcnow().year + 1}"
+        params["year"] = f"{year}-{utcnow().year + 1}"
     with httpx.Client(timeout=TIMEOUT, headers=_s2_headers(), follow_redirects=True) as client:
         data = _get_json_or_text(client, S2_SEARCH, params=params)
     out: list[dict[str, Any]] = []
@@ -1026,7 +1026,7 @@ def _relevance(paper: dict[str, Any], query: str) -> int:
 
 
 def _sort_papers(papers: list[dict[str, Any]], query: str) -> list[dict[str, Any]]:
-    now_y = datetime.utcnow().year
+    now_y = utcnow().year
 
     def recency(p: dict[str, Any]) -> int:
         y = p.get("year")
@@ -1084,7 +1084,7 @@ def _table(papers: list[dict[str, Any]]) -> str:
         "| 标题 | 年份 | Venue | 引用 | 链接 |",
         "|------|------|-------|------|------|",
     ]
-    now_y = datetime.utcnow().year
+    now_y = utcnow().year
     for p in papers:
         title = (p.get("title") or "").replace("|", "/")
         href = p.get("url") or p.get("doi_url") or p.get("pdf_url")

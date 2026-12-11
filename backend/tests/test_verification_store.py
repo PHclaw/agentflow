@@ -11,13 +11,14 @@
 而是**换一个进程来读，码还在不在**。
 """
 import asyncio
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.core.base import Base
+from app.core.timeutil import utcnow
 from app.models.verification import VerificationCode
 from app.services import verification
 
@@ -183,7 +184,7 @@ class TestDbStore:
             row = await session.scalar(
                 select(VerificationCode).where(VerificationCode.key == "gone")
             )
-            row.expires_at = datetime.utcnow() - timedelta(seconds=1)
+            row.expires_at = utcnow() - timedelta(seconds=1)
             await session.commit()
 
         assert await store.get("gone") is None
@@ -213,7 +214,7 @@ class TestDbStore:
             row = await session.scalar(
                 select(VerificationCode).where(VerificationCode.key == "cnt2")
             )
-            row.expires_at = datetime.utcnow() - timedelta(seconds=1)
+            row.expires_at = utcnow() - timedelta(seconds=1)
             await session.commit()
 
         assert await store.incr("cnt2", 60) == 1, "过期后应从 1 重新计数"
@@ -227,8 +228,8 @@ class TestDbStore:
                 VerificationCode(
                     key="dead",
                     value="1",
-                    expires_at=datetime.utcnow() - timedelta(seconds=5),
-                    updated_at=datetime.utcnow(),
+                    expires_at=utcnow() - timedelta(seconds=5),
+                    updated_at=utcnow(),
                 )
             )
             await session.commit()
@@ -250,7 +251,7 @@ class TestDbStore:
             row = await session.scalar(
                 select(VerificationCode).where(VerificationCode.key == key)
             )
-            row.expires_at = datetime.utcnow() - timedelta(seconds=1)
+            row.expires_at = utcnow() - timedelta(seconds=1)
             await session.commit()
 
         result = await verification.verify_code(EMAILD, outcome.code)

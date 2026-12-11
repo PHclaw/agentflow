@@ -17,11 +17,10 @@
 改法：兜底存储改用数据库。数据库在本项目里是**必然存在**的依赖（Redis 不是），
 所以它既能在单进程下扛住重启，也能在多进程间共享，且不需要任何额外组件。
 """
-from datetime import datetime
-
 from sqlalchemy import Column, DateTime, Index, String, Text
 
 from app.core.base import Base
+from app.core.timeutil import utcnow
 
 
 class VerificationCode(Base):
@@ -51,8 +50,8 @@ class VerificationCode(Base):
     updated_at = Column(
         DateTime,
         nullable=False,
-        default=datetime.utcnow,
-        onupdate=datetime.utcnow,
+        default=utcnow,
+        onupdate=utcnow,
     )
 
     __table_args__ = (

@@ -43,6 +43,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from app.core.config import settings
+from app.core.timeutil import utcnow
 
 logger = logging.getLogger(__name__)
 
@@ -188,7 +189,7 @@ class _DbStore:
         """``ttl <= 0`` → ``None``，即永不过期（与内存后端同义）。"""
         if ttl <= 0:
             return None
-        return datetime.utcnow() + timedelta(seconds=ttl)
+        return utcnow() + timedelta(seconds=ttl)
 
     @staticmethod
     def _alive(row, now: datetime) -> bool:
@@ -203,7 +204,7 @@ class _DbStore:
             row = await session.scalar(
                 select(VerificationCode).where(VerificationCode.key == key)
             )
-            if not self._alive(row, datetime.utcnow()):
+            if not self._alive(row, utcnow()):
                 return None
             return row.value
 
@@ -217,7 +218,7 @@ class _DbStore:
                     key=key,
                     value=value,
                     expires_at=self._expiry(ttl),
-                    updated_at=datetime.utcnow(),
+                    updated_at=utcnow(),
                 )
             )
             await session.commit()
@@ -238,7 +239,7 @@ class _DbStore:
 
         from app.models.verification import VerificationCode
 
-        now = datetime.utcnow()
+        now = utcnow()
         async with self._session() as session:
             row = await session.scalar(
                 select(VerificationCode).where(VerificationCode.key == key)
@@ -270,7 +271,7 @@ class _DbStore:
             )
             if row is None or row.expires_at is None:
                 return -1
-            return max(0, int((row.expires_at - datetime.utcnow()).total_seconds()))
+            return max(0, int((row.expires_at - utcnow()).total_seconds()))
 
     async def purge_expired(self) -> int:
         """删掉已过期的行。
@@ -287,7 +288,7 @@ class _DbStore:
             result = await session.execute(
                 sa_delete(VerificationCode).where(
                     VerificationCode.expires_at.is_not(None),
-                    VerificationCode.expires_at <= datetime.utcnow(),
+                    VerificationCode.expires_at <= utcnow(),
                 )
             )
             await session.commit()
