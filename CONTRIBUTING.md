@@ -10,6 +10,20 @@
 
 ## 本地启动
 
+除了手动开两个终端分别启动，你也可以使用一键启动脚本（它会自动检查依赖、检查端口占用，并在按下 `Ctrl+C` 时同时结束前后端）：
+
+**Windows (PowerShell):**
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\dev-all.ps1
+```
+
+**macOS / Linux:**
+
+```powershell
+bash scripts/dev-all.sh
+```
+
 ```bash
 # 后端（SQLite 轻量模式，无需 PostgreSQL / Redis / torch）
 cd backend

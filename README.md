@@ -252,6 +252,8 @@ cd frontend && npm install && npm run dev
 
 前端 dev 跑在 http://localhost:5173 ，后端 http://localhost:8001 。
 
+> 💡 **一键启动提示**：除了手动启动，你也可以直接使用 `scripts/dev-all.ps1` (Windows) 或 `scripts/dev-all.sh` (macOS/Linux) 脚本。它会自动检查依赖、检查端口占用，并同时拉起前后端服务。
+
 ### 方式三：SQLite 单机轻量模式
 
 只想把后端跑起来、不想装 PostgreSQL 和 Redis：
