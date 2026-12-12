@@ -178,6 +178,15 @@ class TestClientCache:
 
         assert a is not b
 
+    def test_different_retry_modes_create_different_clients(self, adapter_settings):
+        adapter_settings()
+        oc.clear_client_cache()
+
+        a = oc._get_or_create_client("k", "http://x/v1", max_retries=0)
+        b = oc._get_or_create_client("k", "http://x/v1", max_retries=2)
+
+        assert a is not b
+
     def test_expired_entry_is_recreated(self, adapter_settings, monkeypatch):
         adapter_settings()
         oc.clear_client_cache()
@@ -198,3 +207,16 @@ class TestClientCache:
         oc.clear_client_cache()
 
         assert len(oc._CLIENT_CACHE) == 0
+
+    def test_chatzoc_http_client_is_reused(self, adapter_settings):
+        adapter_settings()
+        oc.clear_client_cache()
+
+        first = oc._get_httpx_client()
+        second = oc._get_httpx_client()
+
+        assert first is second
+        assert len(oc._HTTPX_CLIENT_CACHE) == 1
+
+        oc.clear_client_cache()
+        assert len(oc._HTTPX_CLIENT_CACHE) == 0

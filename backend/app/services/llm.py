@@ -5,9 +5,9 @@ import asyncio
 from typing import AsyncIterator, Callable
 
 from anthropic import AsyncAnthropic
-from openai import AsyncOpenAI
 
 from ..core.config import settings
+from .adapters.openai_compatible import _get_or_create_client
 
 
 class LLMNotConfiguredError(RuntimeError):
@@ -142,7 +142,8 @@ class LLMService:
             )
 
     def _get_client(self):
-        if self._client:
+        # 测试与少量调用方会直接注入 client；保持这个覆盖入口。
+        if self._client is not None:
             return self._client
 
         self.ensure_configured()
@@ -150,17 +151,23 @@ class LLMService:
 
         # max_retries=0：关掉 SDK 自带的重试，重试策略统一由 self._retry 控制。
         # 两层重试叠加会让失败请求卡 20 秒以上（实测 25 秒）。
-        if self.provider == "openai":
+        if self.provider in ("openai", "deepseek"):
             # 本地端点常常没有密钥，此时给个占位值（SDK 不允许 api_key 为空）；
-            # base_url 为空则交给 SDK 用官方默认值
-            self._client = AsyncOpenAI(
-                api_key=api_key or "not-needed",
+            # base_url 为空则交给 SDK 用官方默认值。
+            # 这里复用适配器的模块级缓存：LLMService 本身通常按请求创建，
+            # 只缓存在实例上等于没缓存。
+            return _get_or_create_client(
+                api_key or "not-needed",
+                base_url,
                 max_retries=0,
-                **({"base_url": base_url} if base_url else {}),
             )
-        elif self.provider == "anthropic":
+        if self.provider == "anthropic":
             # Anthropic 走原生协议，不套用 OpenAI 兼容端点
-            self._client = AsyncAnthropic(api_key=api_key or "not-needed", max_retries=0)
+            if self._client is None:
+                self._client = AsyncAnthropic(
+                    api_key=api_key or "not-needed", max_retries=0
+                )
+            return self._client
 
         return self._client
     
@@ -294,13 +301,7 @@ class LLMService:
         max_tokens: int,
     ) -> str:
         async def _call():
-            self.ensure_configured()
-            api_key, base_url = self._resolved_credentials()
-            client = AsyncOpenAI(
-                api_key=api_key or "not-needed",
-                base_url=base_url or settings.DEEPSEEK_BASE_URL + "/v1",
-                max_retries=0,
-            )
+            client = self._get_client()
             response = await client.chat.completions.create(
                 model=self.model,
                 messages=messages,
