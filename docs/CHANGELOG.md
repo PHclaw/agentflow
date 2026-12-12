@@ -8,6 +8,11 @@
 - **性能**：ChatZOC 直连的 `httpx.AsyncClient` 按超时配置复用，不再每次请求新建连接池。
 - **测试**：新增跨 `LLMService` 实例复用、DeepSeek 复用、ChatZOC httpx 复用与缓存清理测试。
 
+## 2026-12-11 — 测试：模型配置错误分类单元测试接入 CI
+
+- **测试**：前端引入 Vitest，为 `describeModelConfigError` / `withModelConfigContext` 补单元测试（401/403、404、连接失败、登录态过期、422 `detail` 数组与字符串、空上下文占位、已有「端点：」不重复拼接）。
+- **CI**：frontend job 在 typecheck 之后、build 之前新增 `npm test`；`CONTRIBUTING.md` 的提交前检查同步加上该命令。
+
 ## 2026-12-11 — 维护：清理 datetime.utcnow()
 
 - **维护**：新增 `backend/app/core/timeutil.py` 的 `utcnow()`（naive UTC，保持现有数据库语义），替换生产代码与测试中的 22 处 `datetime.utcnow()`。

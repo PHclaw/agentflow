@@ -52,7 +52,7 @@ npm run dev                                          # http://localhost:5173
 
 ```bash
 cd backend  && ruff check app/ && python -m pytest tests/ -v
-cd frontend && npx tsc --noEmit && npm run build
+cd frontend && npx tsc --noEmit && npm test && npm run build
 ```
 
 新增/修改 API 时，请同步更新 `docs/API.md`；行为变更请在 `docs/CHANGELOG.md` 留一条记录。
