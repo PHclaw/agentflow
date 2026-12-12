@@ -2,6 +2,12 @@
 
 > 本页由 README 拆分而来，内容与代码同步维护。返回 [README](../README.md)。
 
+## 2026-12-12 — 性能：复用模型客户端连接池
+
+- **性能**：`LLMService` 的 OpenAI / DeepSeek 客户端改为复用模块级 `AsyncOpenAI` 缓存；缓存 key 增加 `max_retries`，避免与适配器的自动重试实例混用。
+- **性能**：ChatZOC 直连的 `httpx.AsyncClient` 按超时配置复用，不再每次请求新建连接池。
+- **测试**：新增跨 `LLMService` 实例复用、DeepSeek 复用、ChatZOC httpx 复用与缓存清理测试。
+
 ## 2026-12-11 — 维护：清理 datetime.utcnow()
 
 - **维护**：新增 `backend/app/core/timeutil.py` 的 `utcnow()`（naive UTC，保持现有数据库语义），替换生产代码与测试中的 22 处 `datetime.utcnow()`。

@@ -13,16 +13,19 @@ from openai import AsyncOpenAI
 from app.config import get_settings
 from app.services.adapters.base import ChatChunk, ChatResult, ModelAdapter
 
-# 单例 client 缓存：(api_key, base_url) -> (client, created_monotonic)
-_CLIENT_CACHE: dict[tuple[str, str], tuple[AsyncOpenAI, float]] = {}
+# 单例 client 缓存：(api_key, base_url, max_retries) -> (client, created_monotonic)
+_CLIENT_CACHE: dict[tuple[str, str, int], tuple[AsyncOpenAI, float]] = {}
+# ChatZOC 直连 httpx 客户端：(timeout, connect_timeout) -> client
+_HTTPX_CLIENT_CACHE: dict[tuple[float, float], httpx.AsyncClient] = {}
 _CLIENT_LOCK = threading.Lock()
 _CLIENT_TTL_SECONDS = 30 * 60
 
 
 def clear_client_cache() -> None:
-    """清空 AsyncOpenAI 缓存（密钥轮换 / 配置热重载时调用）。"""
+    """清空客户端缓存（密钥轮换 / 配置热重载时调用）。"""
     with _CLIENT_LOCK:
         _CLIENT_CACHE.clear()
+        _HTTPX_CLIENT_CACHE.clear()
 
 
 def _httpx_timeout() -> httpx.Timeout:
@@ -33,15 +36,41 @@ def _httpx_timeout() -> httpx.Timeout:
     )
 
 
-def _httpx_client(**kwargs: Any) -> httpx.AsyncClient:
-    """内网模型网关勿走系统代理（Windows trust_env 会导致 ChatZOC 502）。"""
-    return httpx.AsyncClient(trust_env=False, timeout=_httpx_timeout(), **kwargs)
+def _get_httpx_client() -> httpx.AsyncClient:
+    """ChatZOC 直连客户端：内网模型网关勿走系统代理。
+
+    Windows 上 ``trust_env=True`` 会把请求带进系统代理，导致 ChatZOC 502。
+    这里按超时配置复用连接池，不要在每次请求里新建。
+    """
+    settings = get_settings()
+    cache_key = (
+        settings.openai_timeout_seconds,
+        settings.openai_connect_timeout_seconds,
+    )
+    with _CLIENT_LOCK:
+        client = _HTTPX_CLIENT_CACHE.get(cache_key)
+        if client is None:
+            client = httpx.AsyncClient(trust_env=False, timeout=_httpx_timeout())
+            _HTTPX_CLIENT_CACHE[cache_key] = client
+        return client
 
 
-def _get_or_create_client(api_key: str, base_url: str | None) -> AsyncOpenAI:
-    """复用 AsyncOpenAI 实例；带锁 + TTL，避免永久持有旧密钥客户端。"""
+def _get_or_create_client(
+    api_key: str,
+    base_url: str | None,
+    *,
+    max_retries: int | None = None,
+) -> AsyncOpenAI:
+    """复用 AsyncOpenAI 实例；带锁 + TTL，避免永久持有旧密钥客户端。
+
+    ``max_retries`` 默认取全局配置；LLMService 会显式传 0，把重试交给自己的
+    ``_retry``，所以它必须参与缓存 key，不能和 SDK 自动重试的实例混用。
+    """
     url = base_url or ""
-    cache_key = (api_key, url)
+    effective_retries = (
+        get_settings().openai_max_retries if max_retries is None else max_retries
+    )
+    cache_key = (api_key, url, effective_retries)
     now = time.monotonic()
 
     with _CLIENT_LOCK:
@@ -55,9 +84,9 @@ def _get_or_create_client(api_key: str, base_url: str | None) -> AsyncOpenAI:
         http_client = httpx.AsyncClient(trust_env=False, timeout=_httpx_timeout())
         client = AsyncOpenAI(
             api_key=api_key,
-            base_url=url,
+            base_url=url or None,
             http_client=http_client,
-            max_retries=get_settings().openai_max_retries,
+            max_retries=effective_retries,
         )
         _CLIENT_CACHE[cache_key] = (client, now)
         return client
@@ -179,15 +208,14 @@ class OpenAICompatibleAdapter(ModelAdapter):
             "stream": False,
         }
         started = time.perf_counter()
-        async with _httpx_client() as client:
-            resp = await client.post(
-                endpoint,
-                headers={
-                    "Authorization": f"Bearer {key}",
-                    "Content-Type": "application/json",
-                },
-                json=payload,
-            )
+        resp = await _get_httpx_client().post(
+            endpoint,
+            headers={
+                "Authorization": f"Bearer {key}",
+                "Content-Type": "application/json",
+            },
+            json=payload,
+        )
         latency_ms = int((time.perf_counter() - started) * 1000)
         if resp.status_code >= 400:
             raise RuntimeError(f"ChatZOC HTTP {resp.status_code}: {resp.text[:500]}")
@@ -233,61 +261,61 @@ class OpenAICompatibleAdapter(ModelAdapter):
         }
         usage_tin = 0
         usage_tout = 0
-        async with _httpx_client() as client:
-            async with client.stream(
-                "POST",
-                endpoint,
-                headers={
-                    "Authorization": f"Bearer {key}",
-                    "Content-Type": "application/json",
-                    "Accept": "text/event-stream",
-                },
-                json=payload,
-            ) as resp:
-                if resp.status_code >= 400:
-                    body = (await resp.aread()).decode("utf-8", errors="replace")
-                    raise RuntimeError(f"ChatZOC HTTP {resp.status_code}: {body[:500]}")
-                async for line in resp.aiter_lines():
-                    if not line:
-                        continue
-                    if line.startswith(":"):
-                        continue
-                    if not line.startswith("data:"):
-                        continue
-                    data_str = line[5:].strip()
-                    if not data_str or data_str == "[DONE]":
-                        if data_str == "[DONE]":
-                            yield ChatChunk(
-                                delta="",
-                                finish_reason="stop",
-                                tokens_input=usage_tin,
-                                tokens_output=usage_tout,
-                            )
-                        continue
-                    try:
-                        event = json.loads(data_str)
-                    except json.JSONDecodeError:
-                        continue
-                    usage = event.get("usage")
-                    if isinstance(usage, dict):
-                        usage_tin = int(usage.get("prompt_tokens") or usage_tin or 0)
-                        usage_tout = int(
-                            usage.get("completion_tokens") or usage_tout or 0
-                        )
-                    choices = event.get("choices") or []
-                    if not choices:
-                        continue
-                    choice = choices[0] or {}
-                    delta_obj = choice.get("delta") or {}
-                    delta = delta_obj.get("content") or ""
-                    finish = choice.get("finish_reason")
-                    if delta or finish:
+        client = _get_httpx_client()
+        async with client.stream(
+            "POST",
+            endpoint,
+            headers={
+                "Authorization": f"Bearer {key}",
+                "Content-Type": "application/json",
+                "Accept": "text/event-stream",
+            },
+            json=payload,
+        ) as resp:
+            if resp.status_code >= 400:
+                body = (await resp.aread()).decode("utf-8", errors="replace")
+                raise RuntimeError(f"ChatZOC HTTP {resp.status_code}: {body[:500]}")
+            async for line in resp.aiter_lines():
+                if not line:
+                    continue
+                if line.startswith(":"):
+                    continue
+                if not line.startswith("data:"):
+                    continue
+                data_str = line[5:].strip()
+                if not data_str or data_str == "[DONE]":
+                    if data_str == "[DONE]":
                         yield ChatChunk(
-                            delta=delta,
-                            finish_reason=finish,
-                            tokens_input=usage_tin or None,
-                            tokens_output=usage_tout or None,
+                            delta="",
+                            finish_reason="stop",
+                            tokens_input=usage_tin,
+                            tokens_output=usage_tout,
                         )
+                    continue
+                try:
+                    event = json.loads(data_str)
+                except json.JSONDecodeError:
+                    continue
+                usage = event.get("usage")
+                if isinstance(usage, dict):
+                    usage_tin = int(usage.get("prompt_tokens") or usage_tin or 0)
+                    usage_tout = int(
+                        usage.get("completion_tokens") or usage_tout or 0
+                    )
+                choices = event.get("choices") or []
+                if not choices:
+                    continue
+                choice = choices[0] or {}
+                delta_obj = choice.get("delta") or {}
+                delta = delta_obj.get("content") or ""
+                finish = choice.get("finish_reason")
+                if delta or finish:
+                    yield ChatChunk(
+                        delta=delta,
+                        finish_reason=finish,
+                        tokens_input=usage_tin or None,
+                        tokens_output=usage_tout or None,
+                    )
         if usage_tin or usage_tout:
             yield ChatChunk(
                 delta="",

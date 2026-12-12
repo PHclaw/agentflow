@@ -349,6 +349,38 @@ class TestEmbed:
             await svc.embed("hello")
 
 
+class TestClientCache:
+    """LLMService 按请求创建，但底层 HTTP client 必须跨实例复用。"""
+
+    def test_openai_client_is_reused_across_instances(self, monkeypatch):
+        from app.services.adapters import openai_compatible as oc
+
+        monkeypatch.setattr(llm_module.settings, "OPENAI_API_KEY", "sk-test")
+        monkeypatch.setattr("app.services.llm_config.get_active", lambda: None)
+        oc.clear_client_cache()
+        try:
+            first = LLMService(provider="openai")._get_client()
+            second = LLMService(provider="openai")._get_client()
+            assert first is second
+        finally:
+            oc.clear_client_cache()
+
+    def test_deepseek_client_is_reused_across_instances(self, monkeypatch):
+        from app.services.adapters import openai_compatible as oc
+
+        monkeypatch.setattr(llm_module.settings, "DEEPSEEK_API_KEY", "sk-test")
+        monkeypatch.setattr(
+            llm_module.settings, "DEEPSEEK_BASE_URL", "http://deepseek.test"
+        )
+        oc.clear_client_cache()
+        try:
+            first = LLMService(provider="deepseek")._get_client()
+            second = LLMService(provider="deepseek")._get_client()
+            assert first is second
+        finally:
+            oc.clear_client_cache()
+
+
 class TestChatStream:
     """流式输出分发"""
 
