@@ -26,9 +26,9 @@ from app.services.entitlement import (
     QuotaExceeded,
     Resource,
     check,
-    limits_for,
     consume,
     ensure_subscription,
+    limits_for,
     release,
 )
 
