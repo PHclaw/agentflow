@@ -255,6 +255,8 @@ cd frontend && npm install && npm run dev
 
 The frontend dev server runs on http://localhost:5173 , the backend on http://localhost:8001 .
 
+> 💡 **One-click launch**: Instead of starting them manually, you can use the `scripts/dev-all.ps1` (Windows) or `scripts/dev-all.sh` (macOS/Linux) script, which checks the environment and starts both frontend and backend simultaneously.
+
 ### Option 3: SQLite single-machine lite mode
 
 Just want the backend running, without installing PostgreSQL and Redis:
