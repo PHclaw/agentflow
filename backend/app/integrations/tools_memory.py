@@ -4,9 +4,34 @@ AgentFlow 整合 agent-tool-registry 和 agent-memory-store
 Phase 3: 工具注册 + 记忆管理
 """
 import asyncio
+import json
 from typing import Any, Callable, Dict, List
 
 from app.core.safe_math import SafeMathError, safe_eval_math
+
+# 未接入真实数据源时统一的错误码。调用方（以及看到工具结果的模型）
+# 靠它区分「工具不可用」和「工具执行失败」，不会被当成一条查询结果。
+TOOL_NOT_AVAILABLE = "TOOL_NOT_AVAILABLE"
+
+
+def _unavailable_result(tool_name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
+    """构造「工具未接入」的明确失败结果。
+
+    这些内置工具（search / weather / browser）没有配置任何真实数据源。
+    早先它们返回 ``f"搜索结果：{query}"`` / ``f"{location} 天气：晴，25°C"``
+    这类**编造的字符串**，而模型会把它当成真实证据写进回答，用户无从分辨。
+    现在统一返回明确的失败结构，让模型只能如实说明「该工具不可用」。
+    """
+    return {
+        "success": False,
+        "error": TOOL_NOT_AVAILABLE,
+        "tool": tool_name,
+        "arguments": arguments,
+        "message": (
+            f"{tool_name} 工具尚未接入真实数据源，本次调用没有执行，"
+            "也没有产生任何结果数据。请如实告知用户该工具不可用，不要编造结果。"
+        ),
+    }
 
 # agent-tool-registry 整合
 try:
@@ -48,22 +73,31 @@ class ToolManager:
         self._register_builtin_tools()
     
     def _register_builtin_tools(self):
-        """注册内置工具"""
+        """注册内置工具
+
+        search / weather / browser 注册为 ``available=False``：仓库里没有接入
+        任何搜索、天气服务，也没有把 browser-use 接进这条链路。它们默认**不出现
+        在暴露给模型的 tool schema 里**，即使被直接调用也只会返回明确的
+        ``TOOL_NOT_AVAILABLE``，不会给出编造的结果。
+
+        将来接入真实实现时，用 ``set_available(name, True)`` 打开即可。
+        """
         # 搜索工具
         self.register(
             name="search",
             handler=self._search_tool,
-            description="搜索信息",
+            description="互联网搜索（尚未接入搜索服务：调用只会返回明确的不可用错误，不会给出搜索结果）",
             parameters={
                 "query": {"type": "string", "description": "搜索关键词"}
-            }
+            },
+            available=False,
         )
         
         # 计算工具
         self.register(
             name="calculator",
             handler=self._calculator_tool,
-            description="数学计算",
+            description="数学计算，支持 + - * / // % ** 与括号；非法表达式返回 0",
             parameters={
                 "expression": {"type": "string", "description": "数学表达式"}
             }
@@ -73,21 +107,23 @@ class ToolManager:
         self.register(
             name="weather",
             handler=self._weather_tool,
-            description="查询天气",
+            description="查询天气（尚未接入天气服务：调用只会返回明确的不可用错误，不会给出天气数据）",
             parameters={
                 "location": {"type": "string", "description": "地点"}
-            }
+            },
+            available=False,
         )
         
         # 浏览器工具
         self.register(
             name="browser",
             handler=self._browser_tool,
-            description="浏览器自动化",
+            description="浏览器自动化（尚未接入 browser-use：调用只会返回明确的不可用错误，不会执行任何操作）",
             parameters={
                 "action": {"type": "string", "description": "操作类型"},
                 "url": {"type": "string", "description": "URL"}
-            }
+            },
+            available=False,
         )
     
     def register(
@@ -95,14 +131,21 @@ class ToolManager:
         name: str,
         handler: Callable,
         description: str = "",
-        parameters: Dict = None
+        parameters: Dict = None,
+        available: bool = True,
     ):
-        """注册工具"""
+        """注册工具
+
+        ``available=False`` 表示该工具当前没有真实实现：它不会出现在
+        ``get_tool_schemas()`` 里（模型看不到，也就不会调用），
+        ``execute()`` 也只会返回明确的不可用错误。
+        """
         self._tools[name] = handler
         self._tool_configs[name] = {
             "name": name,
             "description": description,
-            "parameters": parameters or {}
+            "parameters": parameters or {},
+            "available": available,
         }
         
         if HAS_TOOL_REGISTRY and self._registry:
@@ -113,6 +156,18 @@ class ToolManager:
                 handler=handler
             )
             self._registry.register(tool)
+
+    def set_available(self, name: str, available: bool):
+        """切换工具可用状态（接入真实实现后用它把工具重新暴露给模型）"""
+        config = self._tool_configs.get(name)
+        if config is None:
+            raise KeyError(f"Tool not registered: {name}")
+        config["available"] = available
+
+    def is_available(self, name: str) -> bool:
+        """工具当前是否可用（未注册视为不可用）"""
+        config = self._tool_configs.get(name)
+        return bool(config and config.get("available", True))
     
     async def execute(
         self,
@@ -122,6 +177,10 @@ class ToolManager:
         """执行工具"""
         if tool_name not in self._tools:
             return {"error": f"Tool not found: {tool_name}"}
+
+        # 没有真实实现的工具：直接返回明确失败，不调用占位 handler 造数据
+        if not self.is_available(tool_name):
+            return _unavailable_result(tool_name, kwargs)
         
         handler = self._tools[tool_name]
         
@@ -136,10 +195,17 @@ class ToolManager:
             return {"success": False, "error": str(e)}
     
     def get_tool_schemas(self) -> List[Dict]:
-        """获取工具 schema（用于 LLM function calling）"""
+        """获取工具 schema（用于 LLM function calling）
+
+        只返回可用的工具：不可用的工具模型看不到，也就不会去调用，
+        避免「模型调了一个只会返回错误的工具」浪费一轮对话。
+        """
         schemas = []
         
         for name, config in self._tool_configs.items():
+            if not config.get("available", True):
+                continue
+
             schemas.append({
                 "type": "function",
                 "function": {
@@ -157,9 +223,14 @@ class ToolManager:
     
     # 内置工具实现
     async def _search_tool(self, query: str) -> str:
-        """搜索工具"""
-        # TODO: 实现搜索逻辑
-        return f"搜索结果：{query}"
+        """搜索工具（未接入真实搜索服务）
+
+        不返回任何「结果」：调用方拿到的是明确的不可用错误。
+        """
+        return json.dumps(
+            _unavailable_result("search", {"query": query}),
+            ensure_ascii=False,
+        )
     
     def _calculator_tool(self, expression: str) -> float:
         """计算工具。
@@ -179,14 +250,24 @@ class ToolManager:
             return 0.0
     
     async def _weather_tool(self, location: str) -> str:
-        """天气工具"""
-        # TODO: 调用天气 API
-        return f"{location} 天气：晴，25°C"
+        """天气工具（未接入天气服务）
+
+        早先这里返回「晴，25°C」这类编造的天气，模型会当成真实数据写进回答。
+        """
+        return json.dumps(
+            _unavailable_result("weather", {"location": location}),
+            ensure_ascii=False,
+        )
     
     async def _browser_tool(self, action: str, url: str = None) -> str:
-        """浏览器工具"""
-        # TODO: 调用 browser-use
-        return f"浏览器操作：{action} {url or ''}"
+        """浏览器工具（未接入 browser-use）
+
+        这条链路上没有浏览器实例可用，不假装执行了任何操作。
+        """
+        return json.dumps(
+            _unavailable_result("browser", {"action": action, "url": url}),
+            ensure_ascii=False,
+        )
 
 
 class MemoryManager:
