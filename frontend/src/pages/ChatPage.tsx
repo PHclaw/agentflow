@@ -167,6 +167,14 @@ export function ChatSession({ id, skillId, onSwitchAgent }: ChatSessionProps) {
   const [inputMessage, setInputMessage] = useState('')
   const [isLoading, setIsLoading] = useState(false)
   const [streamingContent, setStreamingContent] = useState('')
+  /** 读屏播报文本：流式期间节流更新，避免逐 token 打断 */
+  const [liveAnnouncement, setLiveAnnouncement] = useState('')
+  const wasLoadingRef = useRef(false)
+  const announceRef = useRef<{ last: number; pending: number | null; latest: string }>({
+    last: 0,
+    pending: null,
+    latest: '',
+  })
   const [showSettings, setShowSettings] = useState(false)
   const [showPanel, setShowPanel] = useState(false)
   const [conversationId, setConversationId] = useState<string | null>(null)
@@ -213,6 +221,8 @@ export function ChatSession({ id, skillId, onSwitchAgent }: ChatSessionProps) {
    */
   const effectiveEngine: Engine = hasWorkflow ? 'builtin' : engine
   const isEmptyState = messages.length === 0 && !isLoading && !streamingContent
+  /** 当前正在流式输出的正文（两套引擎各自维护） */
+  const streamedText = effectiveEngine === 'pi' ? piLive.text : streamingContent
 
   useEffect(() => {
     loadAgent()
@@ -235,6 +245,60 @@ export function ChatSession({ id, skillId, onSwitchAgent }: ChatSessionProps) {
   useEffect(() => {
     scrollToBottom()
   }, [messages, streamingContent])
+
+  /**
+   * 流式回复的读屏播报。
+   *
+   * 直接给会逐 token 变化的容器挂 aria-live 会让读屏把每个片段都念一遍，
+   * 所以这里统一用一个节流后的状态区播报：开始/结束各播报一次，
+   * 正文最多每秒补报最近一小段。视觉容器上的 aria-live 配合
+   * aria-busy 在流式期间保持安静，由这个节流区承担实际播报。
+   */
+  const ANNOUNCE_INTERVAL = 1000
+  useEffect(() => {
+    if (isLoading) {
+      announceRef.current.last = Date.now()
+      setLiveAnnouncement('正在生成回复')
+    } else if (wasLoadingRef.current) {
+      const state = announceRef.current
+      if (state.pending != null) {
+        window.clearTimeout(state.pending)
+        state.pending = null
+      }
+      state.latest = ''
+      setLiveAnnouncement('回复已生成完毕')
+    }
+    wasLoadingRef.current = isLoading
+  }, [isLoading])
+
+  useEffect(() => {
+    if (!isLoading || !streamedText) return
+    const state = announceRef.current
+    state.latest = streamedText
+    const announce = () => {
+      state.last = Date.now()
+      // 只念最近一小段，避免每次都从开头重复播报
+      setLiveAnnouncement(`正在生成：${state.latest.slice(-80)}`)
+    }
+    const elapsed = Date.now() - state.last
+    if (elapsed >= ANNOUNCE_INTERVAL) {
+      announce()
+    } else if (state.pending == null) {
+      state.pending = window.setTimeout(() => {
+        state.pending = null
+        announce()
+      }, ANNOUNCE_INTERVAL - elapsed)
+    }
+  }, [streamedText, isLoading])
+
+  useEffect(
+    () => () => {
+      if (announceRef.current.pending != null) {
+        window.clearTimeout(announceRef.current.pending)
+      }
+    },
+    []
+  )
 
   // 从技能广场进入：自动启用该技能。
   // 技能只有 AI Agent 引擎支持（内置链路不传 skills），因此同时把引擎切过去。
@@ -650,6 +714,7 @@ export function ChatSession({ id, skillId, onSwitchAgent }: ChatSessionProps) {
                 type="button"
                 onClick={() => setSelectedSkills((prev) => prev.filter((s) => s !== name))}
                 title="取消使用该技能"
+                aria-label={`取消使用技能 ${name}`}
                 className="p-0.5 rounded-full hover:bg-slate-200 dark:hover:bg-slate-700"
               >
                 <X className="w-3 h-3" />
@@ -731,6 +796,7 @@ export function ChatSession({ id, skillId, onSwitchAgent }: ChatSessionProps) {
                   type="button"
                   onClick={() => removeAttachment(file.name)}
                   title="移除"
+                  aria-label={`移除附件 ${file.name}`}
                   className="p-0.5 rounded-full hover:bg-slate-200 dark:hover:bg-slate-700"
                 >
                   <X className="w-3 h-3" />
@@ -787,6 +853,7 @@ export function ChatSession({ id, skillId, onSwitchAgent }: ChatSessionProps) {
             <button
               onClick={() => setShowPanel((v) => !v)}
               title="更多能力"
+              aria-label="更多能力"
               className={`p-2 rounded-full transition-colors ${
                 showPanel
                   ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
@@ -805,6 +872,7 @@ export function ChatSession({ id, skillId, onSwitchAgent }: ChatSessionProps) {
             onClick={isLoading ? handleStop : handleSend}
             disabled={!isLoading && !inputMessage.trim()}
             title={isLoading ? '停止生成' : '发送'}
+            aria-label={isLoading ? '停止生成' : '发送'}
             className={`w-9 h-9 flex items-center justify-center rounded-full transition-colors ${
               isLoading
                 ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
@@ -881,6 +949,7 @@ export function ChatSession({ id, skillId, onSwitchAgent }: ChatSessionProps) {
       <button
         onClick={() => copyMessage(message.content)}
         title="复制"
+        aria-label="复制"
         className="p-1.5 rounded-lg hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
       >
         <Copy className="w-3.5 h-3.5" />
@@ -891,6 +960,7 @@ export function ChatSession({ id, skillId, onSwitchAgent }: ChatSessionProps) {
           <button
             onClick={handleRegenerate}
             title="重新生成"
+            aria-label="重新生成"
             className="p-1.5 rounded-lg hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
           >
             <RefreshCw className="w-3.5 h-3.5" />
@@ -898,6 +968,7 @@ export function ChatSession({ id, skillId, onSwitchAgent }: ChatSessionProps) {
           <button
             onClick={() => handleFeedback(message.id, 'up')}
             title="赞同"
+            aria-label="赞同"
             className={`p-1.5 rounded-lg ${
               feedbackGiven[message.id] === 'up'
                 ? 'text-emerald-500 bg-emerald-50 dark:bg-emerald-900/20'
@@ -909,6 +980,7 @@ export function ChatSession({ id, skillId, onSwitchAgent }: ChatSessionProps) {
           <button
             onClick={() => handleFeedback(message.id, 'down')}
             title="反对"
+            aria-label="反对"
             className={`p-1.5 rounded-lg ${
               feedbackGiven[message.id] === 'down'
                 ? 'text-red-500 bg-red-50 dark:bg-red-900/20'
@@ -932,6 +1004,10 @@ export function ChatSession({ id, skillId, onSwitchAgent }: ChatSessionProps) {
       h-full 取的是 main 的内容框高度，也就是「视口 - 顶栏 - 底栏预留」。
     */
     <div className="h-full flex flex-col bg-white dark:bg-slate-950">
+      {/* 流式回复的节流播报区：对读屏可见，视觉上隐藏 */}
+      <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        {liveAnnouncement}
+      </div>
       {/* 顶栏：保持极简，仅保留导航与必要控制 */}
       <header className="flex-shrink-0 px-4 py-3">
         <div className="flex items-center justify-between max-w-3xl mx-auto">
@@ -939,6 +1015,7 @@ export function ChatSession({ id, skillId, onSwitchAgent }: ChatSessionProps) {
             <button
               onClick={() => navigate(-1)}
               title="返回"
+              aria-label="返回"
               className="p-2 rounded-full text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-900 transition-colors"
             >
               <ArrowLeft className="w-4 h-4" />
@@ -971,6 +1048,7 @@ export function ChatSession({ id, skillId, onSwitchAgent }: ChatSessionProps) {
               <button
                 onClick={handleNewChat}
                 title="新对话"
+                aria-label="新对话"
                 className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-900 transition-colors"
               >
                 <Plus className="w-4 h-4" />
@@ -979,6 +1057,7 @@ export function ChatSession({ id, skillId, onSwitchAgent }: ChatSessionProps) {
             <button
               onClick={() => setShowSettings((v) => !v)}
               title="对话设置"
+              aria-label="对话设置"
               className={`p-2 rounded-lg transition-colors ${
                 showSettings
                   ? 'bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-white'
@@ -1170,7 +1249,7 @@ export function ChatSession({ id, skillId, onSwitchAgent }: ChatSessionProps) {
               {effectiveEngine === 'builtin' && streamingContent && (
                 <div className="flex gap-3">
                   {assistantAvatar}
-                  <div className="flex-1 min-w-0">
+                  <div className="flex-1 min-w-0" aria-live="polite" aria-busy={isLoading}>
                     <div className="text-[15px] text-slate-900 dark:text-white">
                       <Markdown content={streamingContent} />
                       <span className="inline-block w-1.5 h-3.5 bg-slate-900 dark:bg-white animate-pulse rounded-sm" />
@@ -1194,7 +1273,7 @@ export function ChatSession({ id, skillId, onSwitchAgent }: ChatSessionProps) {
               {effectiveEngine === 'pi' && isLoading && (
                 <div className="flex gap-3">
                   {assistantAvatar}
-                  <div className="flex-1 min-w-0">
+                  <div className="flex-1 min-w-0" aria-live="polite" aria-busy={isLoading}>
                     {piLive.thinking ? renderThinking('live', piLive.thinking, true) : null}
                     {piLive.thinking && expandedThinking['live'] && (
                       <p className="mb-3 px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-900 text-xs text-slate-500 whitespace-pre-wrap max-h-64 overflow-y-auto">
