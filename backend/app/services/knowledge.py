@@ -32,6 +32,8 @@ logger = logging.getLogger(__name__)
 # 向量存储缓存
 _vector_stores: Dict[str, Any] = {}
 
+REBUILD_BATCH_SIZE = 200
+
 
 class EmbeddingNotConfiguredError(RuntimeError):
     """没有任何可用于生成向量的凭证。"""
@@ -563,47 +565,66 @@ class KnowledgeService:
     
     async def _rebuild_vector_store(self, kb_id: str):
         """重建向量存储"""
-        # 获取所有分块
-        stmt = select(DocumentChunk).where(
-            DocumentChunk.kb_id == kb_id
-        ).join(Document).where(Document.status == "done")
-        
-        result = await self.db.execute(stmt)
-        chunks = result.scalars().all()
-        
-        if not chunks:
+        last_id = 0
+        vector_store = None
+        vs_path = self._get_vector_store_path(kb_id)
+
+        while True:
+            stmt = select(
+                DocumentChunk.id,
+                DocumentChunk.content,
+                DocumentChunk.chunk_metadata,
+                DocumentChunk.chunk_index,
+            ).where(
+                DocumentChunk.kb_id == kb_id
+            ).where(
+                DocumentChunk.id > last_id
+            ).join(Document).where(
+                Document.status == "done"
+            ).order_by(
+                DocumentChunk.id
+            ).limit(REBUILD_BATCH_SIZE)
+
+            result = await self.db.execute(stmt)
+            rows = result.all()
+
+            if not rows:
+                break
+
+            if vector_store is None:
+                vector_store = await self._get_or_create_vector_store(kb_id)
+
+                await run_in_threadpool(vector_store.delete_collection)
+                vector_store = await run_in_threadpool(
+                    Chroma,
+                    persist_directory=str(vs_path),
+                    embedding_function=self._get_embeddings(),
+                )
+
+            texts = [row.content for row in rows]
+            metadatas = []
+            for row in rows:
+                metadata = row.chunk_metadata or {}
+                if isinstance(metadata, str):
+                    metadata = json.loads(metadata)
+                metadatas.append(metadata)
+
+            await run_in_threadpool(
+                vector_store.add_texts, texts=texts, metadatas=metadatas
+            )
+
+            last_id = rows[-1].id
+
+        if vector_store is None:
             # 清空向量存储
             if kb_id in _vector_stores:
                 del _vector_stores[kb_id]
-            
-            vs_path = self._get_vector_store_path(kb_id)
+
             import shutil
             if vs_path.exists():
                 await run_in_threadpool(shutil.rmtree, vs_path, ignore_errors=True)
             return
-        
-        # 重建
-        vector_store = await self._get_or_create_vector_store(kb_id)
 
-        # 删除旧数据并重新添加；每一步都是同步磁盘/嵌入 IO，统一 offload。
-        await run_in_threadpool(vector_store.delete_collection)
-        vector_store = await run_in_threadpool(
-            Chroma,
-            persist_directory=str(self._get_vector_store_path(kb_id)),
-            embedding_function=self._get_embeddings(),
-        )
-
-        texts = [c.content for c in chunks]
-        metadatas = []
-        for chunk in chunks:
-            metadata = chunk.chunk_metadata or {}
-            if isinstance(metadata, str):
-                metadata = json.loads(metadata)
-            metadatas.append(metadata)
-
-        await run_in_threadpool(
-            vector_store.add_texts, texts=texts, metadatas=metadatas
-        )
         await self._save_vector_store(kb_id, vector_store)
         _vector_stores[kb_id] = vector_store
     

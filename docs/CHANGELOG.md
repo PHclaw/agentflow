@@ -2,6 +2,11 @@
 
 > 本页由 README 拆分而来，内容与代码同步维护。返回 [README](../README.md)。
 
+## 2026-12-12 - 性能：知识库重建分批读取分块
+
+- **性能**：`_rebuild_vector_store()` 按 `DocumentChunk.id` 游标分页，每批 200 条；查询只取 `content`、`chunk_metadata`、`chunk_index`，排除 `embedding`；每批调用 `add_texts`。语义保持先删除旧 collection 再分批重建，空知识库仍清理旧向量库。
+- **测试**：新增 250 分块分批与 metadata、空知识库清理、重建前后检索结果一致的回归测试。
+
 ## 2026-12-12 — 性能：复用模型客户端连接池
 
 - **性能**：`LLMService` 的 OpenAI / DeepSeek 客户端改为复用模块级 `AsyncOpenAI` 缓存；缓存 key 增加 `max_retries`，避免与适配器的自动重试实例混用。
