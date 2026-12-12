@@ -34,7 +34,7 @@ echo -e "\033[32mEnvironment checks passed. Starting services...\033[0m"
 # 3. Start processes
 trap 'kill 0' INT TERM EXIT
 
-(cd "$BACKEND_DIR" && ../.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8001 --reload 2>&1 | sed 's/^/[backend] /' &)
+(cd "$BACKEND_DIR" && .venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8001 --reload 2>&1 | sed 's/^/[backend] /' &)
 (cd "$FRONTEND_DIR" && npm run dev 2>&1 | sed 's/^/[frontend] /' &)
 
 echo "Press Ctrl+C to stop all services"

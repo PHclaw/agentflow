@@ -20,7 +20,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\dev-all.ps1
 
 **macOS / Linux:**
 
-```powershell
+```bash
 bash scripts/dev-all.sh
 ```
 
