@@ -23,9 +23,12 @@ from app.models.agent import Agent
 from app.models.subscription import PlanType, Subscription
 from app.models.user import User
 from app.services.entitlement import (
+    QuotaExceeded,
     Resource,
+    check,
     consume,
     ensure_subscription,
+    limits_for,
     release,
 )
 
@@ -861,3 +864,33 @@ class TestQuotaHelpers:
 
         await async_db.refresh(sub)
         assert sub.messages_used == 0
+
+
+    @pytest.mark.asyncio
+    async def test_atomic_consume_prevents_oversell_across_sessions(
+        self, async_db: AsyncSession, test_user: User
+    ):
+        """剩余 1 条额度时，两会话同时通过 check 后并发 consume 不得超卖。"""
+        sub = await ensure_subscription(async_db, test_user.external_id)
+        limit = limits_for(sub)[Resource.MESSAGES]
+        sub.messages_used = limit - 1
+        await async_db.commit()
+
+        Session = sessionmaker(
+            bind=async_db.bind, class_=AsyncSession, expire_on_commit=False
+        )
+        async with Session() as db1, Session() as db2:
+            s1 = await db1.scalar(select(Subscription).where(Subscription.id == sub.id))
+            s2 = await db2.scalar(select(Subscription).where(Subscription.id == sub.id))
+            await check(db1, s1, Resource.MESSAGES)
+            await check(db2, s2, Resource.MESSAGES)
+            await consume(db1, s1, Resource.MESSAGES)
+            await db1.commit()
+            with pytest.raises(QuotaExceeded) as exc_info:
+                await consume(db2, s2, Resource.MESSAGES)
+            assert exc_info.value.used >= limit
+            assert exc_info.value.limit >= limit
+
+        await async_db.refresh(sub)
+        assert sub.messages_used <= limit
+        assert sub.messages_used >= limit

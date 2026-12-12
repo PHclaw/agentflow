@@ -262,21 +262,37 @@ async def check(db: AsyncSession, sub: Subscription, resource: Resource) -> None
 
 async def consume(db: AsyncSession, sub: Subscription, resource: Resource,
                   amount: int = 1) -> None:
-    """原子累加用量。调用方负责 commit。
+    """原子条件扣减用量，超限抛 ``QuotaExceeded``。调用方负责 commit。
 
-    不能直接 ``setattr(sub, field, old + amount)``：两个请求同时读到 old=0
-    时会各自写入 1，最终丢掉一次扣减。这里用 SQL 层 ``SET field = field + n``
-    让数据库串行累加，再把新值刷回 ORM 对象供调用方继续读取。
+    将校验与扣减合并为单条条件 UPDATE（``WHERE id = ? AND used + n <= limit``），
+    同时兼容 SQLite 与 PostgreSQL，避免 check + consume 两步之间的并发超卖。
     """
     if amount <= 0:
         return
+    limit = limits_for(sub)[resource]
     field = "agents_used" if resource is Resource.AGENTS else "messages_used"
     column = getattr(Subscription, field)
-    await db.execute(
+    current = func.coalesce(column, 0)
+    result = await db.execute(
         update(Subscription)
-        .where(Subscription.id == sub.id)
-        .values({field: func.coalesce(column, 0) + amount})
+        .where(
+            Subscription.id == sub.id,
+            current + amount <= limit,
+        )
+        .values({field: current + amount})
     )
+    if (result.rowcount or 0) < 1:
+        await db.refresh(sub)
+        used = (sub.agents_used if resource is Resource.AGENTS else sub.messages_used) or 0
+        next_limit = _next_limit(resource, sub)
+        raise QuotaExceeded(
+            resource=resource,
+            used=used,
+            limit=limit,
+            plan=sub.plan,
+            next_limit=next_limit,
+            message=_exceeded_message(resource, limit, next_limit),
+        )
     await db.refresh(sub)
 
 
