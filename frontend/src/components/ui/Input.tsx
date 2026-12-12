@@ -1,5 +1,36 @@
-import React from 'react'
+import React, { useId } from 'react'
 import { cn } from '../../lib/utils'
+
+/**
+ * Ids that tie a form control to its label, error and hint.
+ *
+ * A caller-supplied `id` wins over the generated one, so a page that renders
+ * its own `<label htmlFor>` can still point at the control. `describedBy`
+ * lists the message that is shown (the error replaces the hint), followed by
+ * any `aria-describedby` ids the caller passed in.
+ */
+function useFieldIds({
+  id,
+  error,
+  hint,
+  describedBy,
+}: {
+  id?: string
+  error?: string
+  hint?: string
+  describedBy?: string
+}) {
+  const generatedId = useId()
+  const errorId = `${generatedId}-error`
+  const hintId = `${generatedId}-hint`
+  const messageId = error ? errorId : hint ? hintId : undefined
+  return {
+    controlId: id || generatedId,
+    errorId,
+    hintId,
+    describedBy: [messageId, describedBy].filter(Boolean).join(' ') || undefined,
+  }
+}
 
 interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> {
   label?: string
@@ -10,13 +41,17 @@ interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> {
 }
 
 export const Input = React.forwardRef<HTMLInputElement, InputProps>(
-  ({ className, label, error, hint, leftIcon, rightIcon, ...props }, ref) => {
+  (
+    { className, label, error, hint, leftIcon, rightIcon, id, 'aria-describedby': describedBy, ...props },
+    ref
+  ) => {
+    const field = useFieldIds({ id, error, hint, describedBy })
     return (
       <div className="space-y-1.5">
         {label && (
-          <label className="block text-sm font-medium text-slate-700">
+          <label htmlFor={field.controlId} className="block text-sm font-medium text-slate-700">
             {label}
-            {props.required && <span className="text-red-500 ml-1">*</span>}
+            {props.required && <span className="text-red-500 ml-1" aria-hidden="true">*</span>}
           </label>
         )}
         <div className="relative">
@@ -27,6 +62,9 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
           )}
           <input
             ref={ref}
+            id={field.controlId}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={field.describedBy}
             className={cn(
               'w-full px-4 py-2.5 bg-white border border-slate-200 rounded-lg',
               'text-slate-900 placeholder:text-slate-400',
@@ -46,8 +84,8 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
             </div>
           )}
         </div>
-        {error && <p className="text-sm text-red-500">{error}</p>}
-        {hint && !error && <p className="text-sm text-slate-500">{hint}</p>}
+        {error && <p id={field.errorId} className="text-sm text-red-500">{error}</p>}
+        {hint && !error && <p id={field.hintId} className="text-sm text-slate-500">{hint}</p>}
       </div>
     )
   }
@@ -62,17 +100,21 @@ interface TextareaProps extends React.TextareaHTMLAttributes<HTMLTextAreaElement
 }
 
 export const Textarea = React.forwardRef<HTMLTextAreaElement, TextareaProps>(
-  ({ className, label, error, hint, ...props }, ref) => {
+  ({ className, label, error, hint, id, 'aria-describedby': describedBy, ...props }, ref) => {
+    const field = useFieldIds({ id, error, hint, describedBy })
     return (
       <div className="space-y-1.5">
         {label && (
-          <label className="block text-sm font-medium text-slate-700">
+          <label htmlFor={field.controlId} className="block text-sm font-medium text-slate-700">
             {label}
-            {props.required && <span className="text-red-500 ml-1">*</span>}
+            {props.required && <span className="text-red-500 ml-1" aria-hidden="true">*</span>}
           </label>
         )}
         <textarea
           ref={ref}
+          id={field.controlId}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={field.describedBy}
           className={cn(
             'w-full px-4 py-2.5 bg-white border border-slate-200 rounded-lg',
             'text-slate-900 placeholder:text-slate-400',
@@ -84,8 +126,8 @@ export const Textarea = React.forwardRef<HTMLTextAreaElement, TextareaProps>(
           )}
           {...props}
         />
-        {error && <p className="text-sm text-red-500">{error}</p>}
-        {hint && !error && <p className="text-sm text-slate-500">{hint}</p>}
+        {error && <p id={field.errorId} className="text-sm text-red-500">{error}</p>}
+        {hint && !error && <p id={field.hintId} className="text-sm text-slate-500">{hint}</p>}
       </div>
     )
   }
@@ -107,17 +149,24 @@ interface SelectProps extends Omit<React.SelectHTMLAttributes<HTMLSelectElement>
 }
 
 export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
-  ({ className, label, error, hint, options, placeholder, ...props }, ref) => {
+  (
+    { className, label, error, hint, options, placeholder, id, 'aria-describedby': describedBy, ...props },
+    ref
+  ) => {
+    const field = useFieldIds({ id, error, hint, describedBy })
     return (
       <div className="space-y-1.5">
         {label && (
-          <label className="block text-sm font-medium text-slate-700">
+          <label htmlFor={field.controlId} className="block text-sm font-medium text-slate-700">
             {label}
-            {props.required && <span className="text-red-500 ml-1">*</span>}
+            {props.required && <span className="text-red-500 ml-1" aria-hidden="true">*</span>}
           </label>
         )}
         <select
           ref={ref}
+          id={field.controlId}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={field.describedBy}
           className={cn(
             'w-full px-4 py-2.5 bg-white border border-slate-200 rounded-lg',
             'text-slate-900',
@@ -141,8 +190,8 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
             </option>
           ))}
         </select>
-        {error && <p className="text-sm text-red-500">{error}</p>}
-        {hint && !error && <p className="text-sm text-slate-500">{hint}</p>}
+        {error && <p id={field.errorId} className="text-sm text-red-500">{error}</p>}
+        {hint && !error && <p id={field.hintId} className="text-sm text-slate-500">{hint}</p>}
       </div>
     )
   }
