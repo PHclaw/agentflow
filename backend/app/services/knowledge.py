@@ -17,7 +17,7 @@ from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.runnables import RunnablePassthrough
 from langchain_openai import ChatOpenAI
 from langchain_text_splitters import RecursiveCharacterTextSplitter
-from sqlalchemy import delete, select
+from sqlalchemy import case, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
@@ -615,22 +615,29 @@ class KnowledgeService:
     
     async def get_kb_stats(self, kb_id: str) -> Dict[str, Any]:
         """获取知识库统计信息"""
-        # 文档数量
-        stmt = select(Document).where(Document.kb_id == kb_id)
-        result = await self.db.execute(stmt)
-        docs = result.scalars().all()
-        
-        # 分块数量
-        stmt = select(DocumentChunk).where(DocumentChunk.kb_id == kb_id)
-        result = await self.db.execute(stmt)
-        chunks = result.scalars().all()
-        
+        # 文档数 / 大小 / 状态分布用单条聚合，避免把整表 ORM 对象读进内存。
+        doc_stmt = select(
+            func.count(Document.id),
+            func.coalesce(func.sum(Document.file_size), 0),
+            func.coalesce(func.sum(case((Document.status == "done", 1), else_=0)), 0),
+            func.coalesce(func.sum(case((Document.status == "failed", 1), else_=0)), 0),
+        ).where(Document.kb_id == kb_id)
+        doc_count, total_size, done_count, failed_count = (
+            await self.db.execute(doc_stmt)
+        ).one()
+
+        # 分块数量单独 count(*)，同样不加载分块行。
+        chunk_stmt = select(func.count(DocumentChunk.id)).where(
+            DocumentChunk.kb_id == kb_id
+        )
+        chunk_count = (await self.db.execute(chunk_stmt)).scalar_one()
+
         return {
-            "document_count": len(docs),
-            "chunk_count": len(chunks),
-            "total_size": sum(d.file_size for d in docs),
-            "done_count": len([d for d in docs if d.status == "done"]),
-            "failed_count": len([d for d in docs if d.status == "failed"]),
+            "document_count": int(doc_count or 0),
+            "chunk_count": int(chunk_count or 0),
+            "total_size": int(total_size or 0),
+            "done_count": int(done_count or 0),
+            "failed_count": int(failed_count or 0),
         }
     
     async def query_with_history(
