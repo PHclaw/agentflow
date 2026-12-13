@@ -18,6 +18,13 @@
 - **性能**：ChatZOC 直连的 `httpx.AsyncClient` 按超时配置复用，不再每次请求新建连接池。
 - **测试**：新增跨 `LLMService` 实例复用、DeepSeek 复用、ChatZOC httpx 复用与缓存清理测试。
 
+## 2026-12-12 — 修复：内置 search / weather / browser 工具不再返回假结果
+
+- **修复**：`backend/app/integrations/tools_memory.py` 里的 search / weather / browser 不再编造结果（曾返回「搜索结果：xxx」「晴，25°C」「浏览器操作：xxx」）。这些工具现在默认不出现在暴露给模型的 tool schema 里，直接调用只返回明确的 `TOOL_NOT_AVAILABLE` 失败结构，没有任何结果字段。
+- **工具描述**：三个工具的 `description` 写明「尚未接入」，与实际行为一致；`calculator` 的描述补充了支持的运算符与非法表达式的返回约定。
+- **可扩展**：新增 `register(available=...)` / `set_available()` / `is_available()`，将来接上真实实现时把工具重新暴露给模型即可。
+- **测试**：新增 `backend/tests/test_tools_unavailable.py`，覆盖默认 schema 不暴露、执行返回明确失败、handler 不产出伪造文本、开关生效，以及 `_calculator_tool` 的 AST 白名单行为不受影响。
+
 ## 2026-12-11 — 测试：模型配置错误分类单元测试接入 CI
 
 - **测试**：前端引入 Vitest，为 `describeModelConfigError` / `withModelConfigContext` 补单元测试（401/403、404、连接失败、登录态过期、422 `detail` 数组与字符串、空上下文占位、已有「端点：」不重复拼接）。
