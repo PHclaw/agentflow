@@ -6,12 +6,12 @@
 # 现在与运行时对齐；升级依赖请同步更新本文件，不要只改运行环境。
 
 # Core
-fastapi==0.165.1
-uvicorn[standard]==0.55.0
+fastapi==0.167.0
+uvicorn[standard]==0.56.0
 python-multipart==0.0.34
 
 # Database
-sqlalchemy[asyncio]==2.1.9
+sqlalchemy[asyncio]==2.1.10
 asyncpg>=0.32.0
 alembic==1.20.1
 pgvector>=0.5.1
@@ -27,15 +27,15 @@ bcrypt==5.1.0
 stripe==17.1.0
 
 # LLM
-openai==3.63.0
-anthropic==2.17.0
+openai==3.66.0
+anthropic==2.20.0
 httpx==0.29.0
 
 # LangChain：只保留实际在用的部分。工作流走自研引擎，不再依赖 langgraph。
 langchain-classic==1.1.0
 langchain-community==0.4.2
-langchain-core==1.9.0
-langchain-openai==1.8.6
+langchain-core==1.9.4
+langchain-openai==1.8.8
 langchain-text-splitters==1.2.0
 
 # 向量库：langchain_community.vectorstores.Chroma 运行时依赖 chromadb。
@@ -57,7 +57,7 @@ lxml>=6.2.1              # app/services/skill/ppt_office.py: PPT 模板解析
 # File Processing
 python-docx==1.2.0
 openpyxl==3.1.5
-pypdf==7.2.0
+pypdf==7.3.1
 pdfplumber==0.11.11
 python-pptx==1.0.2
 reportlab==5.1.3
@@ -69,7 +69,7 @@ pandas==3.1.2
 duckdb==2.0.1
 matplotlib==3.11.2
 # app/services/skill/time_sync.py 顶层 import，缺了会 ModuleNotFoundError（CI 就是这么红的）
-lunar-python>=1.4.9
+lunar-python>=1.5.0
 
 # Testing
 pytest==9.2.0
