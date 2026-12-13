@@ -1249,7 +1249,7 @@ export function ChatSession({ id, skillId, onSwitchAgent }: ChatSessionProps) {
               {effectiveEngine === 'builtin' && streamingContent && (
                 <div className="flex gap-3">
                   {assistantAvatar}
-                  <div className="flex-1 min-w-0" aria-live="polite" aria-busy={isLoading}>
+                  <div className="flex-1 min-w-0" aria-busy={isLoading}>
                     <div className="text-[15px] text-slate-900 dark:text-white">
                       <Markdown content={streamingContent} />
                       <span className="inline-block w-1.5 h-3.5 bg-slate-900 dark:bg-white animate-pulse rounded-sm" />
@@ -1273,7 +1273,7 @@ export function ChatSession({ id, skillId, onSwitchAgent }: ChatSessionProps) {
               {effectiveEngine === 'pi' && isLoading && (
                 <div className="flex gap-3">
                   {assistantAvatar}
-                  <div className="flex-1 min-w-0" aria-live="polite" aria-busy={isLoading}>
+                  <div className="flex-1 min-w-0" aria-busy={isLoading}>
                     {piLive.thinking ? renderThinking('live', piLive.thinking, true) : null}
                     {piLive.thinking && expandedThinking['live'] && (
                       <p className="mb-3 px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-900 text-xs text-slate-500 whitespace-pre-wrap max-h-64 overflow-y-auto">
