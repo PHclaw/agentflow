@@ -2,6 +2,11 @@
 
 > 本页由 README 拆分而来，内容与代码同步维护。返回 [README](../README.md)。
 
+## 2026-12-12 — 前端：Dropdown 键盘操作与 ARIA 语义
+
+- **无障碍**：`Dropdown` 触发器改为真正的 `<button type="button">`，增加 `aria-haspopup="menu"` / `aria-expanded`；打开后 `Escape` 关闭并把焦点还给触发器；`ArrowDown` / `ArrowUp` 在菜单项之间移动（跳过禁用项、首尾循环，触发器上可用方向键展开）；菜单与菜单项补 `role="menu"` / `role="menuitem"`。
+- **兼容**：原有鼠标点击、选中、点击外部关闭行为不变。
+
 ## 2026-12-12 — 性能：复用模型客户端连接池
 
 - **性能**：`LLMService` 的 OpenAI / DeepSeek 客户端改为复用模块级 `AsyncOpenAI` 缓存；缓存 key 增加 `max_retries`，避免与适配器的自动重试实例混用。
