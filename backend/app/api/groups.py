@@ -13,6 +13,7 @@
 """
 import asyncio
 import json
+from collections.abc import Sequence
 from datetime import datetime, timezone
 from typing import Any, List, Optional
 
@@ -20,6 +21,8 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert as postgresql_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core.database import get_db
@@ -634,6 +637,27 @@ async def toggle_reaction(
     }
 
 
+async def _insert_message_reads(
+    db: AsyncSession, group_id: str, user_id: str, message_ids: Sequence[int]
+) -> None:
+    dialect = db.get_bind(mapper=MessageRead).dialect.name
+    if dialect == "sqlite":
+        insert = sqlite_insert
+    elif dialect == "postgresql":
+        insert = postgresql_insert
+    else:
+        raise NotImplementedError(f"Message read receipts do not support {dialect}")
+
+    stmt = insert(MessageRead.__table__).on_conflict_do_nothing(
+        index_elements=[MessageRead.message_id, MessageRead.user_id]
+    )
+    # executemany 每行独立绑定参数，避免大群聊触及 SQLite 的单条语句参数上限。
+    await db.execute(stmt, [
+        {"message_id": message_id, "group_id": group_id, "user_id": user_id}
+        for message_id in message_ids
+    ])
+
+
 @router.post("/{group_id}/messages/{message_id}/read")
 async def mark_read(
     group_id: str,
@@ -643,19 +667,8 @@ async def mark_read(
 ):
     """上报已读（幂等）。"""
     await _get_group_or_404(db, group_id, user_id)
-    exists = (
-        await db.execute(
-            select(MessageRead).where(
-                MessageRead.message_id == message_id,
-                MessageRead.user_id == user_id,
-            )
-        )
-    ).scalars().first()
-    if not exists:
-        db.add(MessageRead(
-            message_id=message_id, group_id=group_id, user_id=user_id
-        ))
-        await db.commit()
+    await _insert_message_reads(db, group_id, user_id, [message_id])
+    await db.commit()
     return {"ok": True}
 
 
@@ -669,23 +682,14 @@ async def mark_all_read(
     await _get_group_or_404(db, group_id, user_id)
     ids = (
         await db.execute(
-            select(GroupMessage.id).where(GroupMessage.group_id == group_id)
+            select(GroupMessage.id)
+            .where(GroupMessage.group_id == group_id)
+            .order_by(GroupMessage.id)
         )
     ).scalars().all()
-    already = set(
-        (
-            await db.execute(
-                select(MessageRead.message_id).where(
-                    MessageRead.group_id == group_id,
-                    MessageRead.user_id == user_id,
-                )
-            )
-        ).scalars().all()
-    )
-    for mid in ids:
-        if mid not in already:
-            db.add(MessageRead(message_id=mid, group_id=group_id, user_id=user_id))
-    await db.commit()
+    if ids:
+        await _insert_message_reads(db, group_id, user_id, ids)
+        await db.commit()
     return {"ok": True, "count": len(ids)}
 
 

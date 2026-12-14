@@ -219,6 +219,18 @@ Authorization: Bearer <token>
 
 ---
 
+### 群聊已读回执
+
+#### POST /groups/{group_id}/messages/{message_id}/read
+
+群主可将单条消息标为已读。首次和重复请求均返回 HTTP 200 及 `{"ok": true}`，并保留首次已读时间。
+
+#### POST /groups/{group_id}/read-all
+
+群主可将当前群消息全部标为已读。返回 HTTP 200 及 `{"ok": true, "count": 3}`，其中 `count` 是群消息总数，包含已读消息。空群的 `count` 为 `0`。
+
+---
+
 ### 知识库
 
 #### GET /knowledge
