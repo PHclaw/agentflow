@@ -5,7 +5,7 @@ import json
 from functools import lru_cache
 from typing import Annotated, Any, List
 
-from pydantic import field_validator
+from pydantic import PositiveInt, field_validator
 from pydantic_settings import BaseSettings, NoDecode
 
 
@@ -50,6 +50,9 @@ class Settings(BaseSettings):
     EMBEDDING_BASE_URL: str = ""
     EMBEDDING_API_KEY: str = ""
     EMBEDDING_MODEL: str = "text-embedding-3-small"
+
+    # 每个后端进程缓存的知识库向量存储数量上限。
+    VECTOR_STORE_CACHE_MAX_SIZE: PositiveInt = 32
     
     # 大模型 API 配置热加载：生效配置的快照最多缓存多少秒
     # 同一进程内改完立即生效；多 worker 部署下最迟该秒数后一致

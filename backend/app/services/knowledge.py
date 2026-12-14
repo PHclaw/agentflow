@@ -1,12 +1,16 @@
 """
 知识库服务 - LangChain RAG 实现
 """
+import asyncio
 import json
 import logging
+import shutil
 import uuid
+from collections import OrderedDict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, AsyncIterator, Dict, List
+from weakref import WeakValueDictionary
 
 from langchain_community.vectorstores import Chroma
 
@@ -29,10 +33,24 @@ from ..services.llm import LLMService
 
 logger = logging.getLogger(__name__)
 
-# 向量存储缓存
-_vector_stores: Dict[str, Any] = {}
+# 缓存只在事件循环中修改，最久未访问的条目在最前面。
+_vector_stores: OrderedDict[str, Chroma] = OrderedDict()
+_vector_store_locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 
 REBUILD_BATCH_SIZE = 200
+
+
+def _vector_store_lock(kb_id: str) -> asyncio.Lock:
+    # 持有者和等待者保留锁；最后一个请求离开后，弱引用条目随之移除。
+    return _vector_store_locks.setdefault(kb_id, asyncio.Lock())
+
+
+def _cache_vector_store(kb_id: str, vector_store: Chroma) -> None:
+    _vector_stores[kb_id] = vector_store
+    _vector_stores.move_to_end(kb_id)
+    while len(_vector_stores) > settings.VECTOR_STORE_CACHE_MAX_SIZE:
+        # 进行中的请求仍可能持有这个实例。
+        _vector_stores.popitem(last=False)
 
 
 class EmbeddingNotConfiguredError(RuntimeError):
@@ -212,6 +230,24 @@ class KnowledgeService:
         vs_path.mkdir(parents=True, exist_ok=True)
         
         return kb
+
+    async def delete_knowledge_base(self, kb_id: str) -> None:
+        """删除已校验归属的知识库及其数据。"""
+        async with _vector_store_lock(kb_id):
+            chunk_ids = select(DocumentChunk.document_id).where(DocumentChunk.kb_id == kb_id)
+            await self.db.execute(delete(DocumentChunk).where(DocumentChunk.document_id.in_(chunk_ids)))
+            await self.db.execute(delete(Document).where(Document.kb_id == kb_id))
+            await self.db.execute(delete(KnowledgeBase).where(KnowledgeBase.id == kb_id))
+            try:
+                await self.db.commit()
+            finally:
+                # 等待提交结果被取消时，数据库可能已经完成删除。
+                _vector_stores.pop(kb_id, None)
+
+            try:
+                await self._clear_vector_store(kb_id)
+            except Exception as e:  # noqa: BLE001 - 清理失败不影响删除结果
+                logger.warning("清理向量目录失败 kb=%s: %s", kb_id, e)
     
     async def add_document(
         self,
@@ -303,35 +339,35 @@ class KnowledgeService:
     
     async def _get_or_create_vector_store(self, kb_id: str) -> Chroma:
         """获取或创建向量存储"""
-        if kb_id in _vector_stores:
-            return _vector_stores[kb_id]
-        
+        async with _vector_store_lock(kb_id):
+            vector_store = _vector_stores.get(kb_id)
+            if vector_store is None:
+                vector_store = await self._load_vector_store(kb_id)
+            _cache_vector_store(kb_id, vector_store)
+            return vector_store
+
+    async def _load_vector_store(self, kb_id: str) -> Chroma:
+        # 请求可能在删除前通过权限校验，随后才拿到锁。
+        if await self.db.scalar(select(KnowledgeBase.id).where(KnowledgeBase.id == kb_id)) is None:
+            raise LookupError(f"知识库不存在: {kb_id}")
+
         vs_path = self._get_vector_store_path(kb_id)
-        
-        # Chroma 构造会打开本地 SQLite 并可能加载索引，放到线程池里。
-        embedding_function = self._get_embeddings()
+        options = {"persist_directory": str(vs_path), "embedding_function": self._get_embeddings()}
 
-        # 检查持久化的向量存储
-        if vs_path.exists() and (vs_path / "chroma.sqlite3").exists():
-            try:
-                vector_store = await run_in_threadpool(
-                    Chroma,
-                    persist_directory=str(vs_path),
-                    embedding_function=embedding_function,
-                )
-                _vector_stores[kb_id] = vector_store
-                return vector_store
-            except Exception:
-                pass
+        def load_or_create() -> Chroma:
+            # 保留已有持久化库加载失败后的重试。
+            if (vs_path / "chroma.sqlite3").exists():
+                try:
+                    return Chroma(**options)
+                except Exception:
+                    pass
+            return Chroma(**options)
 
-        # 创建新的向量存储
-        vector_store = await run_in_threadpool(
-            Chroma,
-            persist_directory=str(vs_path),
-            embedding_function=embedding_function,
-        )
-        _vector_stores[kb_id] = vector_store
-        return vector_store
+        return await run_in_threadpool(load_or_create)
+
+    async def _clear_vector_store(self, kb_id: str) -> None:
+        _vector_stores.pop(kb_id, None)
+        await run_in_threadpool(shutil.rmtree, self._get_vector_store_path(kb_id), ignore_errors=True)
 
     async def _save_vector_store(self, kb_id: str, vector_store: Chroma):
         """持久化向量存储"""
@@ -565,6 +601,10 @@ class KnowledgeService:
     
     async def _rebuild_vector_store(self, kb_id: str):
         """重建向量存储"""
+        async with _vector_store_lock(kb_id):
+            await self._rebuild_vector_store_locked(kb_id)
+
+    async def _rebuild_vector_store_locked(self, kb_id: str):
         last_id = 0
         vector_store = None
         vs_path = self._get_vector_store_path(kb_id)
@@ -592,7 +632,9 @@ class KnowledgeService:
                 break
 
             if vector_store is None:
-                vector_store = await self._get_or_create_vector_store(kb_id)
+                vector_store = _vector_stores.pop(kb_id, None)
+                if vector_store is None:
+                    vector_store = await self._load_vector_store(kb_id)
 
                 await run_in_threadpool(vector_store.delete_collection)
                 vector_store = await run_in_threadpool(
@@ -616,17 +658,11 @@ class KnowledgeService:
             last_id = rows[-1].id
 
         if vector_store is None:
-            # 清空向量存储
-            if kb_id in _vector_stores:
-                del _vector_stores[kb_id]
-
-            import shutil
-            if vs_path.exists():
-                await run_in_threadpool(shutil.rmtree, vs_path, ignore_errors=True)
+            await self._clear_vector_store(kb_id)
             return
 
         await self._save_vector_store(kb_id, vector_store)
-        _vector_stores[kb_id] = vector_store
+        _cache_vector_store(kb_id, vector_store)
     
     async def get_documents(self, kb_id: str) -> List[Document]:
         """获取知识库中的所有文档"""

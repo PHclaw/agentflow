@@ -21,7 +21,7 @@ from ..core.database import get_db
 from ..core.errors import log_and_mask
 from ..core.paths import uploads_root
 from ..models.agent import KnowledgeBase
-from ..models.document import Document, DocumentChunk
+from ..models.document import Document
 from ..services.knowledge import EmbeddingNotConfiguredError, KnowledgeService
 
 logger = logging.getLogger(__name__)
@@ -197,25 +197,8 @@ async def delete_knowledge_base(
     user_id: str = Depends(get_current_user_id),
 ):
     """删除知识库（连同其文档与向量数据）"""
-    from sqlalchemy import delete, select
-
     kb = await _load_owned_kb(db, kb_id, user_id)
-
-    # 先删文档与分块，再删知识库本身，避免留下孤儿数据
-    chunk_ids = select(DocumentChunk.document_id).where(DocumentChunk.kb_id == kb.id)
-    await db.execute(delete(DocumentChunk).where(DocumentChunk.document_id.in_(chunk_ids)))
-    await db.execute(delete(Document).where(Document.kb_id == kb.id))
-    await db.execute(delete(KnowledgeBase).where(KnowledgeBase.id == kb.id))
-    await db.commit()
-
-    # 向量目录一并清掉，否则会残留一份孤儿索引
-    try:
-        import shutil
-
-        shutil.rmtree(KnowledgeService(db, kb.id)._get_vector_store_path(kb.id), ignore_errors=True)
-    except Exception as e:  # noqa: BLE001 - 清理失败不影响删除结果
-        logger.warning("清理向量目录失败 kb=%s: %s", kb.id, e)
-
+    await KnowledgeService(db, kb.id).delete_knowledge_base(kb.id)
     return {"message": "删除成功"}
 
 
