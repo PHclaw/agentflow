@@ -28,6 +28,11 @@ CORS_ORIGINS=http://localhost:3000,http://localhost:5173
 
 ---
 
+## 知识库向量存储缓存
+
+`VECTOR_STORE_CACHE_MAX_SIZE` 控制每个后端进程缓存的知识库向量存储数量，默认为 `32`。
+可在后端环境变量或 `.env` 中设置正整数，重启后生效。超过上限时移除最久未使用的缓存引用，知识库的持久化数据可在下次访问时重新加载。
+
 ## 邮件与注册验证码
 
 注册默认要求邮箱验证码（`REQUIRE_EMAIL_CODE=true`）。用标准库 `smtplib` 发信，

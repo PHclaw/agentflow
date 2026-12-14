@@ -7,11 +7,13 @@
 - 知识库创建
 - 文档列表与统计信息
 """
+from collections import OrderedDict
 from datetime import datetime
 
 import pytest
 
 from app.models.document import Document, DocumentChunk
+from app.services import knowledge as knowledge_module
 from app.services.knowledge import KnowledgeService, cosine_similarity
 
 
@@ -128,6 +130,10 @@ class TestDocumentsAndStats:
 class TestRebuildVectorStore:
     """删除文档后的向量库重建。"""
 
+    @pytest.fixture(autouse=True)
+    def isolate_cache(self, monkeypatch):
+        monkeypatch.setattr(knowledge_module, "_vector_stores", OrderedDict())
+
     @pytest.mark.asyncio
     async def test_uses_chunk_metadata_for_vector_store(
         self, async_db, test_knowledge_base, monkeypatch
@@ -175,7 +181,7 @@ class TestRebuildVectorStore:
 
         fake_store = FakeVectorStore()
 
-        async def fake_get_or_create(_kb_id):
+        async def fake_load(_kb_id):
             return fake_store
 
         async def fake_save(_kb_id, _vector_store):
@@ -185,7 +191,7 @@ class TestRebuildVectorStore:
             return fn(*args, **kwargs)
 
         monkeypatch.setattr(service, "_get_embeddings", lambda: object())
-        monkeypatch.setattr(service, "_get_or_create_vector_store", fake_get_or_create)
+        monkeypatch.setattr(service, "_load_vector_store", fake_load)
         monkeypatch.setattr(service, "_save_vector_store", fake_save)
         monkeypatch.setattr("app.services.knowledge.run_in_threadpool", run_now)
         monkeypatch.setattr("app.services.knowledge.Chroma", lambda *args, **kwargs: fake_store)
@@ -244,7 +250,7 @@ class TestRebuildVectorStore:
 
         fake_store = FakeVectorStore()
 
-        async def fake_get_or_create(_kb_id):
+        async def fake_load(_kb_id):
             return fake_store
 
         async def fake_save(_kb_id, _vector_store):
@@ -254,7 +260,7 @@ class TestRebuildVectorStore:
             return fn(*args, **kwargs)
 
         monkeypatch.setattr(service, "_get_embeddings", lambda: object())
-        monkeypatch.setattr(service, "_get_or_create_vector_store", fake_get_or_create)
+        monkeypatch.setattr(service, "_load_vector_store", fake_load)
         monkeypatch.setattr(service, "_save_vector_store", fake_save)
         monkeypatch.setattr("app.services.knowledge.run_in_threadpool", run_now)
         monkeypatch.setattr("app.services.knowledge.Chroma", lambda *args, **kwargs: fake_store)
@@ -299,8 +305,6 @@ class TestRebuildVectorStore:
         self, async_db, test_knowledge_base, monkeypatch, tmp_path
     ):
         """空知识库：清掉缓存与磁盘上的旧 vector store。"""
-        from app.services import knowledge as knowledge_module
-
         kb_id = test_knowledge_base.id
         monkeypatch.setenv("AGENTFLOW_UPLOADS_DIR", str(tmp_path))
 
@@ -324,8 +328,6 @@ class TestRebuildVectorStore:
     ):
         """重建前后检索结果一致。"""
         from langchain_community.vectorstores import Chroma
-
-        from app.services import knowledge as knowledge_module
 
         kb_id = test_knowledge_base.id
         monkeypatch.setenv("AGENTFLOW_UPLOADS_DIR", str(tmp_path))
