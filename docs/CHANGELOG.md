@@ -2,6 +2,10 @@
 
 > 本页由 README 拆分而来，内容与代码同步维护。返回 [README](../README.md)。
 
+## 2026-12-13 — 性能：管理员用户列表 total 改用 SQL 聚合
+
+- **性能**：`/api/v1/admin/users` 的 `total` 改为 `COUNT(*)` 聚合，不再把筛选后的用户 ID 全量读入内存。
+
 ## 2026-12-12 — 前端：Dropdown 键盘操作与 ARIA 语义
 
 - **无障碍**：`Dropdown` 触发器改为真正的 `<button type="button">`，增加 `aria-haspopup="menu"` / `aria-expanded`；打开后 `Escape` 关闭并把焦点还给触发器；`ArrowDown` / `ArrowUp` 在菜单项之间移动（跳过禁用项、首尾循环，触发器上可用方向键展开）；菜单与菜单项补 `role="menu"` / `role="menuitem"`。

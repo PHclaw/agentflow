@@ -427,7 +427,9 @@ async def list_users(
     base = select(User.id).outerjoin(Subscription, Subscription.user_id == User.id)
     if filters:
         base = base.where(*filters)
-    total = len((await db.execute(base)).all())
+    total = (
+        await db.scalar(select(func.count()).select_from(base.subquery()))
+    ) or 0
 
     agent_count = _AGENT_COUNT.label("agent_count")
     session_count = _SESSION_COUNT.label("session_count")
