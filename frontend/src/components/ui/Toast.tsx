@@ -46,9 +46,12 @@ export function Toast() {
       */}
       {toasts.map((toast) => {
         const Icon = icons[toast.type]
+        const urgent = toast.type === 'error' || toast.type === 'warning'
         return (
           <div
             key={toast.id}
+            role={urgent ? 'alert' : 'status'}
+            aria-live={urgent ? 'assertive' : 'polite'}
             className={cn(
               'flex items-center gap-3 px-4 py-3 rounded-xl border shadow-lg',
               'animate-slide-up backdrop-blur-sm',
@@ -59,9 +62,10 @@ export function Toast() {
             <p className="text-sm font-medium">{toast.message}</p>
             <button
               onClick={() => removeToast(toast.id)}
+              aria-label="关闭提示"
               className="p-1 rounded hover:bg-black/5 transition-colors"
             >
-              <X className="w-4 h-4" />
+              <X className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
         )
