@@ -2,6 +2,11 @@
 
 > 本页由 README 拆分而来，内容与代码同步维护。返回 [README](../README.md)。
 
+## 2026-12-15 — 前端：SelectDropdown 键盘操作与 ARIA 语义
+
+- **无障碍**：`SelectDropdown` 触发器补 `aria-haspopup="listbox"`、`aria-expanded`，选项列表补 `role="listbox"` / `role="option"` 与 `aria-selected`。
+- **键盘**：支持方向键移动、Home/End 跳到首尾、Enter/Space 选择、Escape 关闭并归还焦点；禁用项会被跳过。
+
 ## 2026-12-14 — 修复：群聊已读回执并发写入
 
 - **修复**：SQLite 和 PostgreSQL 在单条及全部已读接口中按消息和用户跳过重复回执，保留首次已读时间，避免并发请求因唯一约束冲突返回 500。
