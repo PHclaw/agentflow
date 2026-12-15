@@ -307,7 +307,7 @@ The full list lives in [`.env.example`](.env.example) (every entry is commented)
 | Frontend | React 18 · TypeScript 5.3 · Vite 5 · ReactFlow 11 · Tailwind CSS 3 · Zustand 4 · react-router 6 |
 | Backend | Python 3.11+ · FastAPI · SQLAlchemy 2.0 (async) · Alembic · pydantic-settings |
 | Storage | SQLite (default, `aiosqlite`) · PostgreSQL + pgvector (optional) · Redis (optional) |
-| Models | Any OpenAI-compatible endpoint: OpenAI · Anthropic · DeepSeek · OpenDesign Go · Qwen · Ollama … |
+| Models | Any OpenAI-compatible endpoint: OpenAI · Anthropic · DeepSeek · [OpenDesign Go](https://go.open-design.ai/?utm_source=affiliate&utm_medium=creator&utm_campaign=affiliate_evergreen&utm_content=aff_040&ref=be65d8d76ad44c309f12ed6a763aa59f) · Qwen · Ollama … |
 | Retrieval | Vector embeddings configured independently, decoupled from the chat model |
 | Deploy | Docker Compose (FastAPI + nginx) · local venv / npm |
 | CI | GitHub Actions: ruff + pytest / tsc + vite build |
