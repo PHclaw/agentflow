@@ -3,10 +3,31 @@
 """
 import json
 from functools import lru_cache
+from pathlib import Path, PureWindowsPath
 from typing import Annotated, Any, List
 
 from pydantic import PositiveInt, field_validator
 from pydantic_settings import BaseSettings, NoDecode
+from sqlalchemy.engine import make_url
+
+
+def resolve_database_url(db_url: str) -> str:
+    """Anchor relative SQLite filenames to backend for the app and migrations."""
+    backend_dir = Path(__file__).resolve().parents[2]
+    if not db_url:
+        return f"sqlite+aiosqlite:///{backend_dir / 'agentflow.db'}"
+    if not db_url.startswith("sqlite"):
+        return db_url
+
+    url = make_url(db_url)
+    filename = url.database
+    if not filename or filename == ":memory:" or filename.startswith("file:"):
+        return db_url
+    if filename.startswith("/") or PureWindowsPath(filename).is_absolute():
+        return db_url
+
+    database_path = (backend_dir / filename).resolve()
+    return url.set(database=str(database_path)).render_as_string(hide_password=False)
 
 
 class Settings(BaseSettings):
@@ -16,6 +37,11 @@ class Settings(BaseSettings):
     
     # 数据库 - SQLite 备用方案
     DATABASE_URL: str = "sqlite+aiosqlite:///./agentflow.db"
+
+    @field_validator("DATABASE_URL")
+    @classmethod
+    def resolve_database_path(cls, value: str) -> str:
+        return resolve_database_url(value)
     
     # Redis
     REDIS_URL: str = "redis://localhost:6379/0"

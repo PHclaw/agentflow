@@ -154,6 +154,15 @@ WARNING | app.services.mailer | [MAIL_ENABLED=false] 邮件未发送（仅记录
 
 ## SQLite 轻量模式
 
+Relative SQLite file paths in `DATABASE_URL` are resolved from `backend/`, so the
+application and Alembic use the same file from any working directory. Absolute
+paths, SQLite memory databases and SQLite file URIs keep their configured values.
+The backend prints the resolved database filename at startup.
+
+Existing database files are not moved. If an earlier launch used a database in
+another directory, back it up and set `DATABASE_URL` to that file's absolute path
+to keep using it.
+
 只想把后端跑起来、不想装数据库和一堆重型依赖时，用一键脚本：
 
 ```powershell

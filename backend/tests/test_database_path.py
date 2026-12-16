@@ -13,7 +13,11 @@
 """
 import pathlib
 
-from app.core import database
+import pytest
+from sqlalchemy import text
+from sqlalchemy.engine import make_url
+
+from app.core import config, database
 
 
 def _fresh_engine(monkeypatch, url: str):
@@ -41,11 +45,12 @@ class TestSqliteUrlResolution:
 
         assert target.parent.is_dir()
 
-    def test_relative_path_is_kept(self, tmp_path, monkeypatch):
-        """相对路径按原样交给 SQLAlchemy（相对于工作目录），不要自作主张改写。"""
+    def test_relative_path_uses_backend_directory(self, monkeypatch):
+        """Resolve ordinary relative filenames against the backend directory."""
         engine = _fresh_engine(monkeypatch, "sqlite+aiosqlite:///./relative.db")
+        backend_dir = pathlib.Path(database.__file__).resolve().parents[2]
 
-        assert str(engine.url.database) == "./relative.db"
+        assert pathlib.Path(str(engine.url.database)) == backend_dir / "relative.db"
 
     def test_empty_url_falls_back_to_backend_dir(self, monkeypatch):
         """没配连接串时退回 <backend>/agentflow.db，保持零配置的本地开发行为。
@@ -66,3 +71,64 @@ class TestSqliteUrlResolution:
         url = f"sqlite+aiosqlite:///{target}"
 
         assert database._resolve_sqlite_url(url) == url
+
+
+@pytest.fixture
+def isolated_backend_dir(tmp_path, monkeypatch):
+    backend = tmp_path / "repo" / "backend"
+    backend.mkdir(parents=True)
+    monkeypatch.setattr(database, "__file__", str(backend / "app" / "core" / "database.py"))
+    monkeypatch.setattr(config, "__file__", str(backend / "app" / "core" / "config.py"))
+    return backend
+
+
+@pytest.mark.parametrize("filename", ["./agentflow.db", "data/custom.db", "../shared.db"])
+def test_relative_sqlite_urls_are_independent_of_cwd(filename, isolated_backend_dir, monkeypatch):
+    url = f"sqlite+aiosqlite:///{filename}?timeout=7&check_same_thread=false"
+    expected = str((isolated_backend_dir / filename).resolve())
+    for cwd in (isolated_backend_dir.parent, isolated_backend_dir):
+        monkeypatch.chdir(cwd)
+        resolved = make_url(database._resolve_sqlite_url(url))
+        configured = make_url(config.Settings(_env_file=None, DATABASE_URL=url).DATABASE_URL)
+        assert resolved.database == expected
+        assert configured == resolved
+        assert resolved.query == {"timeout": "7", "check_same_thread": "false"}
+
+
+@pytest.mark.parametrize("url", [
+    "sqlite+aiosqlite:///:memory:",
+    "sqlite+aiosqlite://",
+    "sqlite+aiosqlite:///file:shared?mode=memory&cache=shared&uri=true",
+    "sqlite+aiosqlite:////data/agentflow.db",
+    "sqlite+aiosqlite:///C:/data/agentflow.db",
+    "postgresql+asyncpg://user:password@localhost/agentflow",
+])
+def test_special_and_absolute_database_urls_are_preserved(url):
+    assert config.Settings(_env_file=None, DATABASE_URL=url).DATABASE_URL == url
+    if url.startswith("sqlite"):
+        assert database._resolve_sqlite_url(url) == url
+
+
+@pytest.mark.asyncio
+async def test_existing_sqlite_data_survives_startup_from_either_directory(
+    isolated_backend_dir, monkeypatch, capsys,
+):
+    url = "sqlite+aiosqlite:///data/agentflow.db"
+    for index, cwd in enumerate((isolated_backend_dir.parent, isolated_backend_dir)):
+        monkeypatch.chdir(cwd)
+        engine = _fresh_engine(monkeypatch, url)
+        try:
+            async with engine.begin() as connection:
+                if index == 0:
+                    await connection.execute(text("CREATE TABLE startup_marker (value TEXT)"))
+                    await connection.execute(text("INSERT INTO startup_marker VALUES ('existing data')"))
+                else:
+                    result = await connection.execute(text("SELECT value FROM startup_marker"))
+                    assert result.scalar_one() == "existing data"
+        finally:
+            await engine.dispose()
+
+    expected = isolated_backend_dir / "data" / "agentflow.db"
+    assert expected.is_file()
+    assert not (isolated_backend_dir.parent / "data" / "agentflow.db").exists()
+    assert str(expected) in capsys.readouterr().out
