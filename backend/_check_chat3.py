@@ -2,6 +2,8 @@ import json
 import time
 import urllib.request
 
+from _sse_text import sse_text
+
 BASE = 'http://127.0.0.1:8001/api/v1'
 with urllib.request.urlopen(urllib.request.Request(
     BASE + '/auth/login',
@@ -31,15 +33,7 @@ for a in no_wf:
                 buf += c
                 if time.time() - t0 > 90:
                     break
-        txt = ''
-        for line in buf.decode('utf-8', 'replace').splitlines():
-            if line.startswith('data: '):
-                try:
-                    d = json.loads(line[6:])
-                    if d.get('type') == 'chunk':
-                        txt += d.get('content', '')
-                except Exception:
-                    pass
+        txt = sse_text(buf.decode('utf-8', 'replace'))
         print(f"[OK] {a['name']} ({aid}) | {time.time()-t0:.1f}s | {txt[:120]}")
     except Exception as e:
         print(f"[FAIL] {a['name']} ({aid}) | {e}")
