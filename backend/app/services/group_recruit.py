@@ -18,6 +18,7 @@ import json
 import re
 from typing import Any, List, Optional
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.logging import logger
@@ -59,6 +60,47 @@ def count_auto_created(agents: List[Agent]) -> int:
         if isinstance(settings, dict) and settings.get("auto_created"):
             n += 1
     return n
+
+
+def _role_key(name: str) -> str:
+    """角色归一化的 key。
+
+    补人时会给重名加数字后缀（「市场分析专员2」），同一个角色跨群复用时
+    应该能认出来，所以去掉尾部数字再比较。
+    """
+    return re.sub(r"\s*\d+$", "", (name or "").strip()).lower()
+
+
+async def _find_reusable_agent(
+    db: AsyncSession,
+    user_id: str,
+    name: str,
+    existing: List[Agent],
+) -> Optional[Agent]:
+    """找一个账号下已有的同角色 auto_created Agent 复用。
+
+    只查 auto_created，不动用户手动创建的 Agent —— 手动创建的名字相同也
+    可能完全是不同的人设，自动复用会违背用户意图。
+    """
+    key = _role_key(name)
+    if not key:
+        return None
+
+    current_ids = {a.id for a in existing}
+    rows = await db.execute(select(Agent).where(Agent.user_id == user_id))
+    candidates = []
+    for agent in rows.scalars().all():
+        if agent.id in current_ids:
+            continue
+        settings = agent.settings or {}
+        if not isinstance(settings, dict) or not settings.get("auto_created"):
+            continue
+        if _role_key(agent.name) == key:
+            candidates.append(agent)
+    if not candidates:
+        return None
+    candidates.sort(key=lambda a: a.created_at or a.updated_at or 0)
+    return candidates[0]
 
 
 def _extract_json(text: str) -> Optional[dict]:
@@ -156,8 +198,20 @@ async def recruit_member(
     if not name:
         return None, "自动补人失败（没生成出角色名），请手动添加成员"
 
-    # 重名会让人分不清，加个后缀
-    taken = {a.name for a in existing}
+    # 账号级复用：同一个角色在别的群已经自动补过，就直接拉进来，
+    # 不再新建一个同名 Agent。只复用 auto_created，用户手动建的绝不碰。
+    reusable = await _find_reusable_agent(db, user_id, name, existing)
+    if reusable is not None:
+        logger.info(
+            "recruit: reuse agent %s (%s) for group %s",
+            reusable.name, reusable.id, group.id,
+        )
+        return reusable, (reusable.description or desc or "").strip()
+
+    # 重名会让人分不清，加个后缀。范围是整个账号，不只是当前群 ——
+    # 否则别的群已有的「市场分析专员」会在 Agent 列表里并排出现两个。
+    name_rows = await db.execute(select(Agent.name).where(Agent.user_id == user_id))
+    taken = {name for name in name_rows.scalars().all()} | {a.name for a in existing}
     if name in taken:
         for i in range(2, 10):
             if f"{name}{i}" not in taken:

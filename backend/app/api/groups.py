@@ -427,6 +427,27 @@ async def update_group(
     return _group_payload(group, agents)
 
 
+async def _other_group_ids_containing_agent(
+    db: AsyncSession,
+    user_id: str,
+    agent_id: str,
+    exclude_group_id: str | None = None,
+) -> set[str]:
+    """查这个 Agent 还被哪些其它群引用。
+
+    自动补人创建的 Agent 可能被多个群复用，移出其中一个群时不能顺手删掉。
+    """
+    stmt = select(AgentGroup).where(AgentGroup.user_id == user_id)
+    if exclude_group_id:
+        stmt = stmt.where(AgentGroup.id != exclude_group_id)
+    rows = await db.execute(stmt)
+    return {
+        group.id
+        for group in rows.scalars().all()
+        if agent_id in (group.agent_ids or [])
+    }
+
+
 @router.delete("/{group_id}/members/{agent_id}")
 async def remove_group_member(
     group_id: str,
@@ -460,14 +481,21 @@ async def remove_group_member(
     group.agent_ids = [i for i in ids if i != agent_id]
 
     auto_created = bool(agent and (agent.settings or {}).get("auto_created"))
+    still_used = False
     if auto_created:
-        await db.delete(agent)
+        still_used = bool(
+            await _other_group_ids_containing_agent(
+                db, user_id, agent_id, exclude_group_id=group.id
+            )
+        )
+        if not still_used:
+            await db.delete(agent)
 
     await db.commit()
     await db.refresh(group)
     agents = await load_agents(db, group)
     payload = _group_payload(group, agents)
-    payload["removed_agent_purged"] = auto_created
+    payload["removed_agent_purged"] = auto_created and not still_used
     return payload
 
 
@@ -478,6 +506,19 @@ async def delete_group(
     user_id: str = Depends(get_current_user_id),
 ):
     group = await _get_group_or_404(db, group_id, user_id)
+    # 自动补人创建的 Agent 如果不再被任何群引用，跟着群一起清掉，
+    # 否则删群后会在 Agent 列表里留下没人认识的同名孤儿。
+    agent_rows = await db.execute(select(Agent).where(Agent.user_id == user_id))
+    for candidate in agent_rows.scalars().all():
+        settings = candidate.settings or {}
+        if not isinstance(settings, dict) or not settings.get("auto_created"):
+            continue
+        used_elsewhere = await _other_group_ids_containing_agent(
+            db, user_id, candidate.id, exclude_group_id=group.id
+        )
+        if not used_elsewhere:
+            await db.delete(candidate)
+
     await db.execute(
         GroupMessage.__table__.delete().where(GroupMessage.group_id == group.id)
     )
