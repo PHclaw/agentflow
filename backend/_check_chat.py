@@ -2,6 +2,8 @@ import json
 import time
 import urllib.request
 
+from _sse_text import sse_errors, sse_text
+
 BASE = 'http://127.0.0.1:8001/api/v1'
 with urllib.request.urlopen(urllib.request.Request(
     BASE + '/auth/login',
@@ -54,16 +56,8 @@ elapsed = time.time() - t0
 text = buf.decode('utf-8', 'replace')
 print(f'首字节: {first:.1f}s' if first else '无首字节')
 print(f'总耗时: {elapsed:.1f}s, 原始长度: {len(text)}')
-# 提取 SSE data 内容
-parts = []
-for line in text.splitlines():
-    if line.startswith('data: '):
-        try:
-            d = json.loads(line[6:])
-            if d.get('type') in ('content', 'delta') and d.get('content'):
-                parts.append(d['content'])
-        except Exception:
-            pass
-joined = ''.join(parts)
+joined = sse_text(text)
+for err in sse_errors(text):
+    print('错误事件:', err)
 print('拼出正文长度:', len(joined))
 print('正文前 300 字:', joined[:300])

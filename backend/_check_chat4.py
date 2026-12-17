@@ -3,6 +3,8 @@ import sys
 import time
 import urllib.request
 
+from _sse_text import sse_text
+
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 
 BASE = 'http://127.0.0.1:8001/api/v1'
@@ -39,15 +41,7 @@ try:
             if time.time() - t0 > 120:
                 print('!! 超时 120s 主动断开')
                 break
-    txt = ''
-    for line in buf.decode('utf-8', 'replace').splitlines():
-        if line.startswith('data: '):
-            try:
-                d = json.loads(line[6:])
-                if d.get('type') == 'chunk':
-                    txt += d.get('content', '')
-            except Exception:
-                pass
+    txt = sse_text(buf.decode('utf-8', 'replace'))
     print(f"[OK] 工作流 agent {wf[0]['name']} | {time.time()-t0:.1f}s | {txt[:200]}")
 except Exception as e:
     print(f"[FAIL] {type(e).__name__}: {e}")
