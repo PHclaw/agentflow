@@ -12,7 +12,7 @@ from sqlalchemy.pool import StaticPool
 import app.models  # noqa: F401
 
 from .base import Base
-from .config import settings
+from .config import resolve_database_url, settings
 from .seed import seed_templates
 
 # 数据库状态
@@ -24,26 +24,8 @@ _async_session = None
 
 
 def _resolve_sqlite_url(db_url: str) -> str:
-    """定出 SQLite 的连接串。
-
-    **必须尊重 ``DATABASE_URL`` 里的路径。** 早先这里无条件用模块位置推算
-    ``<backend>/agentflow.db``，把连接串里的路径整个丢掉 —— 后果是
-    ``DATABASE_URL=sqlite+aiosqlite:////data/agentflow.db`` 在容器里形同虚设：
-
-      * alembic 迁移按 ``settings.DATABASE_URL`` 写 ``/data/agentflow.db``；
-      * 应用自己读写 ``/app/agentflow.db``；
-      * 于是**存在两个库**，迁移看起来成功、功能一切正常，直到容器重建
-        （`docker compose down` 或重新 build）—— 用户、Agent、对话记录全没了，
-        而日志里没有任何异常可循。
-
-    只有「没配连接串」时才退回原先那个按模块位置推算的路径，保持本地开发的
-    零配置行为不变。
-    """
-    if "sqlite" in db_url:
-        return db_url
-
-    backend_dir = Path(__file__).resolve().parents[2]
-    return f"sqlite+aiosqlite:///{backend_dir / 'agentflow.db'}"
+    """Use the same canonical SQLite URL as settings and Alembic migrations."""
+    return resolve_database_url(db_url)
 
 
 def _ensure_sqlite_parent(sqlite_url: str) -> None:

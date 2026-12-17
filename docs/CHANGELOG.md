@@ -2,6 +2,10 @@
 
 > 本页由 README 拆分而来，内容与代码同步维护。返回 [README](../README.md)。
 
+## 2026-12-16 SQLite database paths
+
+- Resolve relative SQLite file paths from `backend/` so application startup and Alembic use the same database regardless of the working directory. Existing files are not moved; an absolute `DATABASE_URL` preserves a database stored elsewhere.
+
 ## 2026-12-15 — 前端：SelectDropdown 键盘操作与 ARIA 语义
 
 - **无障碍**：`SelectDropdown` 触发器补 `aria-haspopup="listbox"`、`aria-expanded`，选项列表补 `role="listbox"` / `role="option"` 与 `aria-selected`。
