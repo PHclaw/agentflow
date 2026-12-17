@@ -448,6 +448,7 @@ export default function GroupChatPage() {
   const [maxSpeakers, setMaxSpeakers] = useState(4)
   // 自动补人上限：群里没人能做时可以现场造几个成员
   const [recruitLimit, setRecruitLimit] = useState(3)
+  const [autoRecruit, setAutoRecruit] = useState(true)
   const [highlightId, setHighlightId] = useState<number | null>(null)
   const messageRefs = useRef<Map<number, HTMLDivElement>>(new Map())
 
@@ -521,6 +522,7 @@ export default function GroupChatPage() {
         setCollaborationMode(gs.collaboration_mode === 'chain' ? 'chain' : 'single')
         if (typeof gs.max_speakers === 'number') setMaxSpeakers(gs.max_speakers)
         if (typeof gs.auto_recruit_limit === 'number') setRecruitLimit(gs.auto_recruit_limit)
+        setAutoRecruit(gs.auto_recruit !== false)
         setMessages(m.messages || [])
         setBubbles((m.messages || []).map((x) => ({ kind: 'message', data: x })))
         scrollToBottom()
@@ -783,6 +785,23 @@ export default function GroupChatPage() {
     [activeId, recruitLimit]
   )
 
+  /** 开启/关闭自动补人 */
+  const toggleAutoRecruit = useCallback(
+    async () => {
+      if (!activeId) return
+      const next = !autoRecruit
+      setAutoRecruit(next)
+      try {
+        await groupsApi.update(activeId, { settings: { auto_recruit: next } })
+        setRoutingHint(next ? '已开启自动补人' : '已关闭自动补人，无人能做时不再创建新成员')
+      } catch (e: any) {
+        setAutoRecruit(!next)
+        setRoutingHint(e?.message || '保存失败')
+      }
+    },
+    [activeId, autoRecruit]
+  )
+
   /** 移出成员。自动招募的会被彻底删除，需要明确提示。 */
   const handleRemoveMember = useCallback(
     (agent: Member) => {
@@ -791,9 +810,9 @@ export default function GroupChatPage() {
       setConfirmAction({
         title: auto ? '删除临时成员' : '移出群聊',
         message: auto
-          ? `把「${agent.name}」移出群？它是自动招募的临时成员，会从账号里彻底删除。`
+          ? `把「${agent.name}」移出群？它是自动补人创建的成员；如果没有其它群在用，会一并删除。`
           : `把「${agent.name}」移出群？Agent 本身会保留，可以再加入别的群。`,
-        confirmText: auto ? '删除' : '移出',
+        confirmText: auto ? '移出' : '移出',
         variant: auto ? 'danger' : 'warning',
         onConfirm: async () => {
           try {
@@ -2025,23 +2044,48 @@ export default function GroupChatPage() {
                 )}
                 <label className="flex items-center justify-between">
                   <span>
-                    <span className="text-xs text-gray-600">自动补人上限</span>
-                    <span className="block text-[10px] text-gray-400 mt-0.5">
-                      没人能做时最多现场创建几个成员
+                    <span className="text-xs text-gray-600">自动补人</span>
+                    <span id="group-auto-recruit-help" className="block text-[10px] text-gray-400 mt-0.5">
+                      关 = 没人能做时只说明原因；开 = 现场补一个对口成员
                     </span>
                   </span>
-                  <select
-                    value={recruitLimit}
-                    onChange={(e) => void changeRecruitLimit(Number(e.target.value))}
-                    className="text-xs border border-gray-200 rounded-md px-2 py-1"
+                  <button
+                    onClick={() => void toggleAutoRecruit()}
+                    aria-label="自动补人"
+                    aria-describedby="group-auto-recruit-help"
+                    aria-pressed={autoRecruit}
+                    className={`relative w-9 h-5 rounded-full transition ${
+                      autoRecruit ? 'bg-brand-600' : 'bg-gray-300'
+                    }`}
                   >
-                    {[1, 2, 3, 4, 5, 6, 8].map((n) => (
-                      <option key={n} value={n}>
-                        {n} 个
-                      </option>
-                    ))}
-                  </select>
+                    <span
+                      className={`absolute top-0.5 w-4 h-4 rounded-full bg-white transition-all ${
+                        autoRecruit ? 'left-4.5' : 'left-0.5'
+                      }`}
+                    />
+                  </button>
                 </label>
+                {autoRecruit && (
+                  <label className="flex items-center justify-between">
+                    <span>
+                      <span className="text-xs text-gray-600">自动补人上限</span>
+                      <span className="block text-[10px] text-gray-400 mt-0.5">
+                        没人能做时最多现场创建几个成员
+                      </span>
+                    </span>
+                    <select
+                      value={recruitLimit}
+                      onChange={(e) => void changeRecruitLimit(Number(e.target.value))}
+                      className="text-xs border border-gray-200 rounded-md px-2 py-1"
+                    >
+                      {[1, 2, 3, 4, 5, 6, 8].map((n) => (
+                        <option key={n} value={n}>
+                          {n} 个
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
               </div>
 
               {/* 危险操作 */}
