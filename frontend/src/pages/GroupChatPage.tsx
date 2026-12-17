@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { Markdown } from '../components/ui/Markdown'
+import { ConfirmModal } from '../components/ui/Modal'
 import { downloadBlob } from '../lib/download'
 import {
   agents as agentsApi,
@@ -24,6 +25,14 @@ import {
 } from '../services/api'
 
 type Member = { id: string; name: string; description?: string | null }
+
+type ConfirmAction = {
+  title: string
+  message: string
+  confirmText?: string
+  variant?: 'danger' | 'warning' | 'info'
+  onConfirm: () => void | Promise<void>
+}
 
 type Bubble =
   | { kind: 'message'; data: GroupMessageItem }
@@ -457,6 +466,7 @@ export default function GroupChatPage() {
   // 新建群
   const [showCreate, setShowCreate] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
+  const [confirmAction, setConfirmAction] = useState<ConfirmAction | null>(null)
   const [allAgents, setAllAgents] = useState<Member[]>([])
   const [newName, setNewName] = useState('')
   const [picked, setPicked] = useState<string[]>([])
@@ -775,25 +785,31 @@ export default function GroupChatPage() {
 
   /** 移出成员。自动招募的会被彻底删除，需要明确提示。 */
   const handleRemoveMember = useCallback(
-    async (agent: Member) => {
+    (agent: Member) => {
       if (!activeId) return
       const auto = !!(agent as any).auto_created
-      const msg = auto
-        ? `把「${agent.name}」移出群？它是自动招募的临时成员，会从账号里彻底删除。`
-        : `把「${agent.name}」移出群？Agent 本身会保留，可以再加入别的群。`
-      if (!window.confirm(msg)) return
-      try {
-        const res = await groupsApi.removeMember(activeId, agent.id)
-        setDetail(res)
-        setRoutingHint(
-          res.removed_agent_purged
-            ? `已移出「${agent.name}」，并删除了这个临时成员`
-            : `已移出「${agent.name}」`
-        )
-        await loadList()
-      } catch (e: any) {
-        setRoutingHint(e?.message || '移出失败')
-      }
+      setConfirmAction({
+        title: auto ? '删除临时成员' : '移出群聊',
+        message: auto
+          ? `把「${agent.name}」移出群？它是自动招募的临时成员，会从账号里彻底删除。`
+          : `把「${agent.name}」移出群？Agent 本身会保留，可以再加入别的群。`,
+        confirmText: auto ? '删除' : '移出',
+        variant: auto ? 'danger' : 'warning',
+        onConfirm: async () => {
+          try {
+            const res = await groupsApi.removeMember(activeId, agent.id)
+            setDetail(res)
+            setRoutingHint(
+              res.removed_agent_purged
+                ? `已移出「${agent.name}」，并删除了这个临时成员`
+                : `已移出「${agent.name}」`
+            )
+            await loadList()
+          } catch (e: any) {
+            setRoutingHint(e?.message || '移出失败')
+          }
+        },
+      })
     },
     [activeId, loadList]
   )
@@ -820,23 +836,28 @@ export default function GroupChatPage() {
 
   /** 删除群聊。记录会一并删除，所以必须二次确认。 */
   const handleDeleteGroup = useCallback(
-    async (g: { id: string; name: string }) => {
-      if (!window.confirm(`删除群聊「${g.name}」？\n聊天记录会一并删除，无法恢复。`)) {
-        return
-      }
-      try {
-        await groupsApi.remove(g.id)
-        if (activeId === g.id) {
-          setActiveId(null)
-          setDetail(null)
-          setMessages([])
-          setBubbles([])
-        }
-        await loadList()
-        setRoutingHint(`已删除「${g.name}」`)
-      } catch (e: any) {
-        setRoutingHint(e?.message || '删除失败，请重试')
-      }
+    (g: { id: string; name: string }) => {
+      setConfirmAction({
+        title: '删除群聊',
+        message: `删除群聊「${g.name}」？聊天记录会一并删除，无法恢复。`,
+        confirmText: '删除',
+        variant: 'danger',
+        onConfirm: async () => {
+          try {
+            await groupsApi.remove(g.id)
+            if (activeId === g.id) {
+              setActiveId(null)
+              setDetail(null)
+              setMessages([])
+              setBubbles([])
+            }
+            await loadList()
+            setRoutingHint(`已删除「${g.name}」`)
+          } catch (e: any) {
+            setRoutingHint(e?.message || '删除失败，请重试')
+          }
+        },
+      })
     },
     [activeId, loadList]
   )
@@ -1637,15 +1658,22 @@ export default function GroupChatPage() {
                             编辑
                           </button>
                           <button
-                            onClick={async () => {
-                              if (!window.confirm('撤回这条消息？')) return
-                              await groupsApi.revokeMessage(detail.id, m.id)
-                              setBubbles((prev) => prev.map((b) =>
-                                b.kind === 'message' && b.data.id === m.id
-                                  ? { ...b, data: { ...b.data, is_revoked: true, content: '' } }
-                                  : b
-                              ))
-                              setMenuId(null)
+                            onClick={() => {
+                              setConfirmAction({
+                                title: '撤回消息',
+                                message: '撤回这条消息？撤回后其他人将看到撤回标记。',
+                                confirmText: '撤回',
+                                variant: 'warning',
+                                onConfirm: async () => {
+                                  await groupsApi.revokeMessage(detail.id, m.id)
+                                  setBubbles((prev) => prev.map((b) =>
+                                    b.kind === 'message' && b.data.id === m.id
+                                      ? { ...b, data: { ...b.data, is_revoked: true, content: '' } }
+                                      : b
+                                  ))
+                                  setMenuId(null)
+                                },
+                              })
                             }}
                             className="text-gray-600 hover:text-red-600"
                           >
@@ -2032,6 +2060,20 @@ export default function GroupChatPage() {
           </div>
         </div>
       )}
+
+      <ConfirmModal
+        isOpen={confirmAction !== null}
+        onClose={() => setConfirmAction(null)}
+        onConfirm={() => {
+          const action = confirmAction
+          setConfirmAction(null)
+          if (action) void action.onConfirm()
+        }}
+        title={confirmAction?.title ?? ''}
+        message={confirmAction?.message ?? ''}
+        confirmText={confirmAction?.confirmText}
+        variant={confirmAction?.variant}
+      />
     </div>
   )
 }
