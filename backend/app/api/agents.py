@@ -207,7 +207,14 @@ async def list_agents(
     )
     result = await db.execute(stmt)
     agents = result.scalars().all()
-    return [_agent_to_dict(a) for a in agents]
+    # 自动补人现场创建的成员只在群聊里存在，不属于用户手动维护的 Agent。
+    # 列表接口统一隐藏，避免 Agent 管理页/侧边栏/“拉入已有 Agent”出现
+    # 用户没印象的成员；详情接口仍可访问，群聊和既有引用不受影响。
+    visible = [
+        a for a in agents
+        if not isinstance(a.settings, dict) or not a.settings.get("auto_created")
+    ]
+    return [_agent_to_dict(a) for a in visible]
 
 
 # ----- 聊天上传：文件存进该 Agent 的工作目录 -----

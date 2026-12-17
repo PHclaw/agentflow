@@ -29,6 +29,41 @@ class TestAgentsAPI:
         assert len(data) == 0
     
     @pytest.mark.asyncio
+    async def test_list_agents_hides_auto_created(
+        self,
+        async_client: AsyncClient,
+        async_db: AsyncSession,
+        test_user: User,
+        test_agent: Agent,
+        auth_headers: dict,
+    ):
+        """自动补人创建的 Agent 只能在群聊里用，不能出现在 Agent 列表。"""
+        hidden = Agent(
+            id="auto-hidden-001",
+            user_id=test_user.external_id,
+            name="自动补人角色",
+            description="由群聊自动补人创建",
+            workflow_definition={"nodes": [], "edges": []},
+            model_config={},
+            settings={"auto_created": True, "created_for_group": "group-1"},
+        )
+        async_db.add(hidden)
+        await async_db.commit()
+
+        response = await async_client.get("/api/v1/agents", headers=auth_headers)
+        assert response.status_code == 200
+        ids = {item["id"] for item in response.json()}
+        assert test_agent.id in ids
+        assert hidden.id not in ids
+
+        # 直接详情仍可访问：群聊和既有引用还需要它
+        detail = await async_client.get(
+            f"/api/v1/agents/{hidden.id}", headers=auth_headers
+        )
+        assert detail.status_code == 200
+        assert detail.json()["id"] == hidden.id
+
+    @pytest.mark.asyncio
     async def test_create_agent(
         self,
         async_client: AsyncClient,
