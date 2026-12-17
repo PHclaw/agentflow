@@ -2,6 +2,11 @@
 
 > 本页由 README 拆分而来，内容与代码同步维护。返回 [README](../README.md)。
 
+## 2026-12-16 — 前端：用 ConfirmModal 替换原生确认弹窗
+
+- **无障碍**：移出群成员、删除群聊、撤回消息、删除知识库文档改用项目内 `ConfirmModal`，补齐焦点管理与读屏语义。
+- **一致性**：确认弹窗样式、Esc/遮罩行为与项目其它危险操作保持一致。
+
 ## 2026-12-16 SQLite database paths
 
 - Resolve relative SQLite file paths from `backend/` so application startup and Alembic use the same database regardless of the working directory. Existing files are not moved; an absolute `DATABASE_URL` preserves a database stored elsewhere.

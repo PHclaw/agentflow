@@ -61,6 +61,7 @@ export default function KnowledgePage() {
   const [showPreviewModal, setShowPreviewModal] = useState(false)
   const [previewDoc, setPreviewDoc] = useState<Document | null>(null)
   const [previewContent, setPreviewContent] = useState('')
+  const [docToDelete, setDocToDelete] = useState<Document | null>(null)
   const [newKBName, setNewKBName] = useState('')
   const [newKBDescription, setNewKBDescription] = useState('')
   const [uploading, setUploading] = useState(false)
@@ -245,8 +246,14 @@ export default function KnowledgePage() {
     }
   }
 
-  const handleDeleteDoc = async (doc: Document) => {
-    if (!selectedKB || !window.confirm(`确定要删除 "${doc.name}" 吗？`)) return
+  const handleDeleteDoc = (doc: Document) => {
+    setDocToDelete(doc)
+  }
+
+  const confirmDeleteDoc = async () => {
+    const doc = docToDelete
+    setDocToDelete(null)
+    if (!selectedKB || !doc) return
 
     try {
       await api.delete(`/knowledge/${selectedKB.id}/documents/${doc.id}`)
@@ -764,6 +771,16 @@ export default function KnowledgePage() {
           {previewContent}
         </pre>
       </Modal>
+
+      <ConfirmModal
+        isOpen={docToDelete !== null}
+        onClose={() => setDocToDelete(null)}
+        onConfirm={() => void confirmDeleteDoc()}
+        title="删除文档"
+        message={`确定要删除 "${docToDelete?.name ?? ''}" 吗？文档分块和向量索引会一并删除，无法恢复。`}
+        confirmText="删除"
+        variant="danger"
+      />
     </div>
   )
 }
