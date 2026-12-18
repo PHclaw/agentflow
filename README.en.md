@@ -493,6 +493,10 @@ The full comparison lives in **[How it differs from Dify / Coze](docs/COMPARISON
 
 > The detailed guides below are written in Chinese. For an English overview, see the [English landing page](https://phclaw.github.io/agentflow/en.html) and the [English README](README.en.md).
 
+### 🎬 Community demos
+
+- [Douyin demo: AgentFlow multi-agent platform (by @橘猪十八)](https://v.douyin.com/0_Qpc1lVJdw/)
+
 Once the server is up, the live API docs are at http://localhost:8001/docs (Swagger) · http://localhost:8001/redoc
 
 ---

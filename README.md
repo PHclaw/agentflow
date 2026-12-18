@@ -484,6 +484,10 @@ agentflow/
 | [更新日志](docs/CHANGELOG.md) | 版本变更记录与路线图 |
 | [安全政策](SECURITY.md) | 漏洞报告流程 · 负责任披露致谢 |
 
+### 🎬 社区演示
+
+- [抖音演示：AgentFlow 多智能体平台（@橘猪十八）](https://v.douyin.com/0_Qpc1lVJdw/)
+
 启动后可直接访问在线接口文档：http://localhost:8001/docs （Swagger）· http://localhost:8001/redoc
 
 ---
