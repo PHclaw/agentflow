@@ -69,9 +69,9 @@ router = APIRouter()
 
 #: 群聊上下文窗口。群聊是多轮任务，不能只把当前一条丢给模型；
 #: 又不能把整段历史都塞进提示词，所以取最近若干条并限制总长度。
-GROUP_HISTORY_LIMIT = 12
-GROUP_HISTORY_MAX_CHARS = 5000
-GROUP_MESSAGE_MAX_CHARS = 700
+GROUP_HISTORY_LIMIT = 100
+GROUP_HISTORY_MAX_CHARS = 30000
+GROUP_MESSAGE_MAX_CHARS = 1200
 
 
 # ---------------------------------------------------------------- schemas
