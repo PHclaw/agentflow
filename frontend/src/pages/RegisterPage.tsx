@@ -2,7 +2,7 @@ import React, { useEffect, useId, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Button } from '../components/ui/Button'
 import { Input } from '../components/ui/Input'
-import { Logo } from '../components/layout/Logo'
+import { AuthShell } from '../components/auth/AuthShell'
 import { auth } from '../services/api'
 import { useAuthStore, useToastStore } from '../stores'
 import { Mail, Lock, User, ArrowRight, ShieldCheck } from 'lucide-react'
@@ -101,23 +101,14 @@ export default function RegisterPage() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4">
-      <div className="w-full max-w-md">
-        {/* Logo */}
-        <div className="text-center mb-8">
-          <Link to="/" className="inline-block">
-            <Logo size="lg" />
-          </Link>
-        </div>
-
-        {/* Form Card */}
-        <div className="bg-white rounded-2xl shadow-xl p-8">
-          <div className="text-center mb-8">
-            <h1 className="text-2xl font-bold text-slate-900 mb-2">创建账号</h1>
-            <p className="text-slate-500">开始使用 AgentFlow</p>
+    <AuthShell>
+      <div className="rounded-2xl border border-slate-100 bg-white p-5 shadow-xl dark:border-slate-800 dark:bg-slate-900">
+          <div className="mb-4 text-center">
+            <h1 className="mb-2 text-2xl font-bold text-slate-900 dark:text-white">创建账号</h1>
+            <p className="text-slate-500 dark:text-slate-400">开始使用 AgentFlow</p>
           </div>
 
-          <form onSubmit={handleSubmit} className="space-y-5">
+          <form onSubmit={handleSubmit} className="space-y-2.5">
             {error && (
               <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-red-600 text-sm">
                 {error}
@@ -145,7 +136,7 @@ export default function RegisterPage() {
 
             {/* 验证码：输入框与「获取验证码」并排，高度对齐输入框（label 自行渲染） */}
             <div className="space-y-1.5">
-              <label htmlFor={codeFieldId} className="block text-sm font-medium text-slate-700">
+              <label htmlFor={codeFieldId} className="block text-sm font-medium text-slate-700 dark:text-slate-300">
                 邮箱验证码
                 <span className="text-red-500 ml-1" aria-hidden="true">*</span>
               </label>
@@ -176,7 +167,7 @@ export default function RegisterPage() {
                   {countdown > 0 ? `${countdown}s 后重发` : '获取验证码'}
                 </Button>
               </div>
-              <p id={`${codeFieldId}-hint`} className="text-sm text-slate-500">
+              <p id={`${codeFieldId}-hint`} className="text-xs text-slate-500 dark:text-slate-400">
                 {codeSentTo
                   ? `验证码已发送至 ${codeSentTo}，${codeTtlMinutes} 分钟内有效`
                   : `验证码会发送到上面的邮箱，${codeTtlMinutes} 分钟内有效`}
@@ -206,7 +197,7 @@ export default function RegisterPage() {
           </form>
 
           {/* Terms */}
-          <p className="mt-6 text-center text-xs text-slate-500">
+          <p className="mt-3 text-center text-xs text-slate-500 dark:text-slate-400">
             注册即表示你同意我们的{' '}
             <a href="#" className="text-brand-600 hover:underline">
               服务条款
@@ -218,14 +209,13 @@ export default function RegisterPage() {
           </p>
 
           {/* Footer */}
-          <p className="mt-6 text-center text-slate-500 text-sm">
+          <p className="mt-3 text-center text-sm text-slate-500 dark:text-slate-400">
             已有账号？{' '}
             <Link to="/login" className="text-brand-600 hover:underline font-medium">
               立即登录
             </Link>
           </p>
-        </div>
       </div>
-    </div>
+    </AuthShell>
   )
 }
