@@ -306,3 +306,46 @@ async def test_group_file_upload_download_and_cross_group_isolation(
         m for m in history.json()["messages"] if m["sender_type"] == "user"
     )
     assert "files" not in (user_msg.get("meta") or {})
+
+
+async def test_group_reply_receives_recent_history(core_client, core_db, monkeypatch):
+    """群聊追问必须能看到前面的消息，而不是每条都当新话题。"""
+    user1, _ = await seed_two_users(core_db)
+    group = (
+        await create_group(core_client, auth_headers(user1), "上下文群", ["agent-u1-a"])
+    ).json()
+    gid = group["id"]
+
+    captured: list[str] = []
+
+    class FakeRuntime:
+        def __init__(self, agent_id, db, user_id):
+            self.agent_id = agent_id
+
+        async def initialize(self):
+            return None
+
+        async def chat(self, prompt):
+            captured.append(prompt)
+            return "收到"
+
+    monkeypatch.setattr(groups_api, "IntegratedAgentRuntime", FakeRuntime)
+
+    first = await core_client.post(
+        f"{GROUPS_URL}/{gid}/messages",
+        headers=auth_headers(user1),
+        json={"content": "记住项目代号是蓝鲸", "agent_id": "agent-u1-a"},
+    )
+    assert first.status_code == 200
+
+    second = await core_client.post(
+        f"{GROUPS_URL}/{gid}/messages",
+        headers=auth_headers(user1),
+        json={"content": "项目代号是什么？", "agent_id": "agent-u1-a"},
+    )
+    assert second.status_code == 200
+
+    assert len(captured) == 2
+    assert "本群最近的消息" in captured[1]
+    assert "记住项目代号是蓝鲸" in captured[1]
+    assert "项目代号是什么？" in captured[1]
