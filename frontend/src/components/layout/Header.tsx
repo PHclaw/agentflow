@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { Button } from '../ui/Button'
 // 原来这里 import 了 ArrowRight / Play / Shield / Zap / Users 五个图标，
 // 但函数体里一个都没用到 —— 属于死了的 import，顺手清掉。
-import { Menu, X } from 'lucide-react'
+import { ArrowRight, Menu, Sparkles, X } from 'lucide-react'
 import { Logo } from '../layout/Logo'
 
 const NAV_LINKS = [
@@ -23,11 +23,26 @@ export function Header() {
   const close = () => setMobileOpen(false)
 
   return (
-    <header className="fixed top-0 left-0 right-0 z-50">
-      {/* Backdrop blur */}
-      <div className="absolute inset-0 bg-white/80 backdrop-blur-xl border-b border-slate-200/50" />
+    <header className="fixed inset-x-0 top-0 z-50">
+      {/* 顶部公告条 */}
+      <div className="bg-[#09090b] text-white">
+        <div className="mx-auto flex h-9 max-w-7xl items-center justify-center gap-3 px-4 text-[11px] sm:text-xs">
+          <span className="inline-flex min-w-0 items-center gap-1.5 truncate">
+            <Sparkles className="h-3.5 w-3.5 shrink-0 text-cyan-300" />
+            <span className="truncate">AgentFlow v2.0 已发布：多智能体群聊与协作接力上线</span>
+          </span>
+          <a
+            href="#features"
+            className="hidden shrink-0 items-center gap-1 rounded-full border border-white/15 bg-white/10 px-2.5 py-1 font-medium text-white transition-colors hover:bg-white/20 sm:inline-flex"
+          >
+            查看更新
+            <ArrowRight className="h-3 w-3" />
+          </a>
+        </div>
+      </div>
 
-      <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div className="relative border-b border-slate-200/60 bg-white/90 backdrop-blur-xl dark:border-slate-800 dark:bg-slate-950/90">
+        <div className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-16 lg:h-18">
           {/* Logo：复用 Logo 组件。
               这里以前内联了一份，漏写 bg-clip-text/text-transparent 导致黑字黑底。
@@ -92,17 +107,18 @@ export function Header() {
             </button>
           </div>
         </div>
+        </div>
       </div>
 
       {/*
-        移动端下拉菜单。挂在 header 下沿（h-16 = 64px），不占文档流 ——
+        移动端下拉菜单。挂在 header 下沿，不占文档流 ——
         顶栏是 fixed 的，所以面板也得绝对定位，否则会把首屏内容顶下去。
 
         这里刻意用整块不透明底色而不是半透明：面板叠在正文上，透出来会花。
       */}
       {mobileOpen && (
         <div
-          className="md:hidden absolute left-0 right-0 top-16 lg:top-18
+          className="md:hidden absolute left-0 right-0 top-full
             bg-white dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800
             shadow-lg animate-slide-down"
         >
