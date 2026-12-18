@@ -94,6 +94,8 @@ _ARTIFACT_EXT_ALLOWLIST = frozenset({
     ".pptx", ".docx", ".xlsx", ".pdf",
     # 图片
     ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg",
+    # 视频
+    ".mp4", ".webm", ".mov", ".m4v",
     # 数据
     ".csv", ".tsv", ".json",
     # 文本
