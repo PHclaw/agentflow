@@ -47,6 +47,8 @@ ALLOWED_EXTENSIONS = frozenset({
     ".ppt", ".pptx", ".xls", ".xlsx", ".csv", ".tsv",
     # 图片
     ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg",
+    # 视频（参考素材 / 生成成片）
+    ".mp4", ".webm", ".mov", ".m4v",
     # 数据与配置
     ".json", ".yaml", ".yml", ".xml", ".toml", ".ini",
     # 代码（PiAgent 的工作场景需要）

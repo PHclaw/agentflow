@@ -278,6 +278,14 @@ async def test_group_file_upload_download_and_cross_group_isolation(
     )
     assert bad_ext.status_code == 400
 
+    video_upload = await core_client.post(
+        f"{GROUPS_URL}/{first['id']}/files",
+        headers=h1,
+        files={"file": ("reference.mp4", b"\x00\x00\x00\x18ftypmp42", "video/mp4")},
+    )
+    assert video_upload.status_code == 200
+    assert video_upload.json()["stored_name"].endswith(".mp4")
+
     # 构造别的群的文件名引用：消息仍可发，但不会把别的群文件挂进附件
     monkeypatch.setattr(groups_api, "IntegratedAgentRuntime", FakeRuntime)
     sent = await core_client.post(

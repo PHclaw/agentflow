@@ -80,6 +80,7 @@ const ALLOWED_FILE_EXT = new Set([
   '.pdf', '.doc', '.docx', '.txt', '.md', '.rtf',
   '.ppt', '.pptx', '.xls', '.xlsx', '.csv', '.tsv',
   '.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.svg',
+  '.mp4', '.webm', '.mov', '.m4v',
   '.json', '.yaml', '.yml', '.xml', '.toml', '.ini',
   '.py', '.js', '.ts', '.tsx', '.jsx', '.sql', '.html', '.css',
   '.zip',
