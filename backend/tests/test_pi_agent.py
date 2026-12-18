@@ -171,6 +171,12 @@ class TestArtifacts:
 
         assert is_usable_artifact(f) is True
 
+    def test_video_artifact_is_usable(self, tmp_path):
+        f = tmp_path / "promo.mp4"
+        f.write_bytes(b"\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom")
+
+        assert is_usable_artifact(f) is True
+
     def test_empty_file_rejected(self, tmp_path):
         f = tmp_path / "empty.txt"
         f.write_text("", encoding="utf-8")
