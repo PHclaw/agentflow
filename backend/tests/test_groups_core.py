@@ -310,7 +310,21 @@ async def test_group_file_upload_download_and_cross_group_isolation(
 
 async def test_group_reply_receives_recent_history(core_client, core_db, monkeypatch):
     """群聊追问必须能看到前面的消息，而不是每条都当新话题。"""
+    from sqlalchemy import select
+
+    from app.models.subscription import PlanType, Subscription
+
     user1, _ = await seed_two_users(core_db)
+    # 本用例要连发 17 条，免费版 5 条额度不够；这不是在测配额。
+    async with core_db() as session:
+        user = await session.scalar(select(User).where(User.external_id == user1))
+        sub = await session.scalar(select(Subscription).where(Subscription.user_id == user.id))
+        if sub is None:
+            session.add(Subscription(user_id=user.id, plan=PlanType.PRO.value, status="active"))
+        else:
+            sub.plan = PlanType.PRO.value
+            sub.messages_used = 0
+        await session.commit()
     group = (
         await create_group(core_client, auth_headers(user1), "上下文群", ["agent-u1-a"])
     ).json()
@@ -331,21 +345,32 @@ async def test_group_reply_receives_recent_history(core_client, core_db, monkeyp
 
     monkeypatch.setattr(groups_api, "IntegratedAgentRuntime", FakeRuntime)
 
+    headers = auth_headers(user1)
+
     first = await core_client.post(
         f"{GROUPS_URL}/{gid}/messages",
-        headers=auth_headers(user1),
+        headers=headers,
         json={"content": "记住项目代号是蓝鲸", "agent_id": "agent-u1-a"},
     )
     assert first.status_code == 200
 
+    # 中间隔 15 条普通消息：旧窗口只有 12 条时，第一条会被挤出去。
+    for index in range(15):
+        filler = await core_client.post(
+            f"{GROUPS_URL}/{gid}/messages",
+            headers=headers,
+            json={"content": f"第 {index} 条补充消息，今天天气不错。", "agent_id": "agent-u1-a"},
+        )
+        assert filler.status_code == 200
+
     second = await core_client.post(
         f"{GROUPS_URL}/{gid}/messages",
-        headers=auth_headers(user1),
+        headers=headers,
         json={"content": "项目代号是什么？", "agent_id": "agent-u1-a"},
     )
     assert second.status_code == 200
 
-    assert len(captured) == 2
-    assert "本群最近的消息" in captured[1]
-    assert "记住项目代号是蓝鲸" in captured[1]
-    assert "项目代号是什么？" in captured[1]
+    assert len(captured) == 17
+    assert "本群最近的消息" in captured[-1]
+    assert "记住项目代号是蓝鲸" in captured[-1]
+    assert "项目代号是什么？" in captured[-1]
