@@ -67,6 +67,12 @@ from .deps import current_subscription
 
 router = APIRouter()
 
+#: 群聊上下文窗口。群聊是多轮任务，不能只把当前一条丢给模型；
+#: 又不能把整段历史都塞进提示词，所以取最近若干条并限制总长度。
+GROUP_HISTORY_LIMIT = 12
+GROUP_HISTORY_MAX_CHARS = 5000
+GROUP_MESSAGE_MAX_CHARS = 700
+
 
 # ---------------------------------------------------------------- schemas
 class GroupCreate(BaseModel):
@@ -201,6 +207,57 @@ async def _message_extras(
         readers.setdefault(r.message_id, []).append(r.user_id)
 
     return reactions, readers
+
+
+async def build_group_history(
+    db: AsyncSession,
+    group_id: str,
+    *,
+    exclude_message_id: int | None = None,
+) -> str:
+    """取本群最近消息，拼成可放进提示词的上下文块。
+
+    群聊里的 Agent 是逐条无状态调用的：不把历史带进去，用户追问
+    「刚才那个结果再补两句」时，模型根本不知道「刚才」是什么。
+    这里只取最近若干条并做长度上限，避免把长群聊整段塞爆上下文。
+    """
+    stmt = select(GroupMessage).where(GroupMessage.group_id == group_id)
+    if exclude_message_id is not None:
+        stmt = stmt.where(GroupMessage.id != exclude_message_id)
+    rows = (
+        await db.execute(
+            stmt.order_by(GroupMessage.id.desc()).limit(GROUP_HISTORY_LIMIT)
+        )
+    ).scalars().all()
+
+    lines: list[str] = []
+    used = 0
+    for message in reversed(rows):
+        if message.is_revoked:
+            continue
+        content = (message.content or "").strip().replace("\n", " ")
+        if not content:
+            continue
+        if len(content) > GROUP_MESSAGE_MAX_CHARS:
+            content = content[:GROUP_MESSAGE_MAX_CHARS] + "…"
+
+        name = (message.sender_name or "").strip()
+        if message.sender_type == "user":
+            label = name or "用户"
+        elif message.sender_type == "agent":
+            label = name or "智能体"
+        else:
+            label = "系统"
+
+        line = f"- {label}：{content}"
+        if used + len(line) > GROUP_HISTORY_MAX_CHARS:
+            break
+        lines.append(line)
+        used += len(line)
+
+    if not lines:
+        return ""
+    return "本群最近的消息（按时间从前到后，供你理解上下文）：\n" + "\n".join(lines) + "\n\n"
 
 
 async def _recruit_and_join(
@@ -898,9 +955,15 @@ async def send_message(
             yield f"data: {json.dumps({'type': 'routing', 'user_message_id': user_msg.id}, ensure_ascii=False)}\n\n"
             await asyncio.sleep(0)
 
+            # 群聊是多轮任务：把最近消息带上，智能体才知道「刚才」「继续」
+            # 指的是什么。当前用户消息本身不重复放进历史。
+            history_block = await build_group_history(
+                db, group.id, exclude_message_id=user_msg.id
+            )
+            effective_content = history_block + data.content
+
             # 引用回复：把被引用的原文拼进任务，让接手的 agent 知道在回应什么。
             # 必须先校验这条消息属于本群，否则用户可以构造 id 引用别人的内容。
-            effective_content = data.content
             if data.reply_to:
                 qrow = await db.execute(
                     select(GroupMessage).where(
@@ -910,7 +973,7 @@ async def send_message(
                 )
                 quoted = qrow.scalars().first()
                 if quoted:
-                    effective_content = (
+                    effective_content = history_block + (
                         f"用户引用了一条历史消息：\n{quoted.content}\n\n"
                         f"针对上面的消息，用户现在说：\n{data.content}"
                     )
