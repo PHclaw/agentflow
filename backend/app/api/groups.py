@@ -55,6 +55,7 @@ from ..services.group_chat import (
     strip_handoff,
     strip_protocol,
 )
+from ..services.group_history import build_group_history, invalidate_summary, public_settings
 from ..services.group_recruit import (
     join_group,
     member_payload,
@@ -66,13 +67,6 @@ from .auth import get_current_user_id
 from .deps import current_subscription
 
 router = APIRouter()
-
-#: 群聊上下文窗口。群聊是多轮任务，不能只把当前一条丢给模型；
-#: 又不能把整段历史都塞进提示词，所以取最近若干条并限制总长度。
-GROUP_HISTORY_LIMIT = 100
-GROUP_HISTORY_MAX_CHARS = 30000
-GROUP_MESSAGE_MAX_CHARS = 1200
-
 
 # ---------------------------------------------------------------- schemas
 class GroupCreate(BaseModel):
@@ -135,7 +129,7 @@ def _group_payload(group: AgentGroup, agents: List[Agent]) -> dict:
         "description": group.description,
         "agent_ids": group.agent_ids or [],
         "route_mode": group.route_mode or "auto",
-        "settings": group.settings or {},
+        "settings": public_settings(group.settings),
         "members": [
             {
                 "id": a.id,
@@ -207,57 +201,6 @@ async def _message_extras(
         readers.setdefault(r.message_id, []).append(r.user_id)
 
     return reactions, readers
-
-
-async def build_group_history(
-    db: AsyncSession,
-    group_id: str,
-    *,
-    exclude_message_id: int | None = None,
-) -> str:
-    """取本群最近消息，拼成可放进提示词的上下文块。
-
-    群聊里的 Agent 是逐条无状态调用的：不把历史带进去，用户追问
-    「刚才那个结果再补两句」时，模型根本不知道「刚才」是什么。
-    这里只取最近若干条并做长度上限，避免把长群聊整段塞爆上下文。
-    """
-    stmt = select(GroupMessage).where(GroupMessage.group_id == group_id)
-    if exclude_message_id is not None:
-        stmt = stmt.where(GroupMessage.id != exclude_message_id)
-    rows = (
-        await db.execute(
-            stmt.order_by(GroupMessage.id.desc()).limit(GROUP_HISTORY_LIMIT)
-        )
-    ).scalars().all()
-
-    lines: list[str] = []
-    used = 0
-    for message in reversed(rows):
-        if message.is_revoked:
-            continue
-        content = (message.content or "").strip().replace("\n", " ")
-        if not content:
-            continue
-        if len(content) > GROUP_MESSAGE_MAX_CHARS:
-            content = content[:GROUP_MESSAGE_MAX_CHARS] + "…"
-
-        name = (message.sender_name or "").strip()
-        if message.sender_type == "user":
-            label = name or "用户"
-        elif message.sender_type == "agent":
-            label = name or "智能体"
-        else:
-            label = "系统"
-
-        line = f"- {label}：{content}"
-        if used + len(line) > GROUP_HISTORY_MAX_CHARS:
-            break
-        lines.append(line)
-        used += len(line)
-
-    if not lines:
-        return ""
-    return "本群最近的消息（按时间从前到后，供你理解上下文）：\n" + "\n".join(lines) + "\n\n"
 
 
 async def _recruit_and_join(
@@ -426,7 +369,7 @@ async def create_group(
         description=data.description,
         agent_ids=list(data.agent_ids),
         route_mode=data.route_mode,
-        settings=data.settings or {},
+        settings=public_settings(data.settings),
     )
     db.add(group)
     await db.commit()
@@ -465,8 +408,9 @@ async def update_group(
     if data.settings is not None:
         # 合并而不是整体覆盖：前端只传要改的字段，
         # 整体替换会把 auto_recruit 之类的既有设置冲掉
+        await db.refresh(group, ["settings"], with_for_update=True)
         merged = dict(group.settings or {})
-        merged.update(data.settings)
+        merged.update(public_settings(data.settings))
         group.settings = merged
     if data.agent_ids is not None:
         rows = await db.execute(
@@ -624,7 +568,7 @@ async def edit_message(
     user_id: str = Depends(get_current_user_id),
 ):
     """编辑消息：只允许改自己发的、未撤回的用户消息。"""
-    await _get_group_or_404(db, group_id, user_id)
+    group = await _get_group_or_404(db, group_id, user_id)
     m = (
         await db.execute(
             select(GroupMessage).where(
@@ -643,6 +587,7 @@ async def edit_message(
     meta["edited_at"] = datetime.now(timezone.utc).isoformat()
     m.content = data.content.strip()
     m.meta = meta
+    await invalidate_summary(db, group, message_id)
     await db.commit()
     await db.refresh(m)
     return _message_payload(m)
@@ -656,7 +601,7 @@ async def revoke_message(
     user_id: str = Depends(get_current_user_id),
 ):
     """撤回消息：软删除，保留行以维持引用链。"""
-    await _get_group_or_404(db, group_id, user_id)
+    group = await _get_group_or_404(db, group_id, user_id)
     m = (
         await db.execute(
             select(GroupMessage).where(
@@ -676,6 +621,7 @@ async def revoke_message(
     m.is_revoked = True
     m.revoked_at = datetime.now(timezone.utc)
     m.content = ""
+    await invalidate_summary(db, group, message_id)
     await db.commit()
     return {"ok": True, "id": message_id}
 
@@ -958,7 +904,7 @@ async def send_message(
             # 群聊是多轮任务：把最近消息带上，智能体才知道「刚才」「继续」
             # 指的是什么。当前用户消息本身不重复放进历史。
             history_block = await build_group_history(
-                db, group.id, exclude_message_id=user_msg.id
+                db, group.id, exclude_message_id=user_msg.id, model_config=agents[0].model_config
             )
             effective_content = history_block + data.content
 
