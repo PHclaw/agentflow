@@ -73,6 +73,7 @@ function formatSize(bytes?: number): string {
 }
 
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|bmp|svg)$/i
+const VIDEO_EXT = /\.(mp4|webm|mov|m4v)$/i
 
 /** 与服务端 ALLOWED_EXTENSIONS 对齐。前端先挡一次，
  *  用户不必等上传完才被告知「不支持这种文件」。 */
@@ -143,6 +144,40 @@ function ArtifactPreview({ file, agentId }: { file: PiArtifact; agentId?: string
       src={src}
       alt={file.name}
       className="max-h-[320px] w-auto max-w-full rounded-lg border border-gray-200 bg-white"
+    />
+  )
+}
+
+function ArtifactVideo({ file, agentId }: { file: PiArtifact; agentId?: string }) {
+  const [src, setSrc] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!VIDEO_EXT.test(file.name)) return
+    let alive = true
+    let objectUrl: string | null = null
+    ;(async () => {
+      try {
+        const blob = await fetchArtifact(file, agentId)
+        if (!alive) return
+        objectUrl = URL.createObjectURL(blob)
+        setSrc(objectUrl)
+      } catch {
+        /* 预览失败不影响下载 */
+      }
+    })()
+    return () => {
+      alive = false
+      if (objectUrl) URL.revokeObjectURL(objectUrl)
+    }
+  }, [file, agentId])
+
+  if (!src) return null
+  return (
+    <video
+      src={src}
+      controls
+      preload="metadata"
+      className="max-h-[360px] w-full max-w-[720px] rounded-lg border border-gray-200 bg-black"
     />
   )
 }
@@ -1546,16 +1581,29 @@ export default function GroupChatPage() {
                                 <ArtifactCard key={i} file={f} agentId={m.sender_id || undefined} />
                               ))}
                             </div>
-                            {m.meta.files.some((f: PiArtifact) => IMAGE_EXT.test(f.name)) && (
+                            {m.meta.files.some(
+                              (f: PiArtifact) => IMAGE_EXT.test(f.name) || VIDEO_EXT.test(f.name)
+                            ) && (
                               <div className="flex flex-wrap gap-2 pt-0.5">
                                 {m.meta.files
-                                  .filter((f: PiArtifact) => IMAGE_EXT.test(f.name))
+                                  .filter(
+                                    (f: PiArtifact) =>
+                                      IMAGE_EXT.test(f.name) || VIDEO_EXT.test(f.name)
+                                  )
                                   .map((f: PiArtifact, i: number) => (
-                                    <ArtifactPreview
-                                      key={`p-${i}`}
-                                      file={f}
-                                      agentId={m.sender_id || undefined}
-                                    />
+                                    VIDEO_EXT.test(f.name) ? (
+                                      <ArtifactVideo
+                                        key={`p-${i}`}
+                                        file={f}
+                                        agentId={m.sender_id || undefined}
+                                      />
+                                    ) : (
+                                      <ArtifactPreview
+                                        key={`p-${i}`}
+                                        file={f}
+                                        agentId={m.sender_id || undefined}
+                                      />
+                                    )
                                   ))}
                               </div>
                             )}

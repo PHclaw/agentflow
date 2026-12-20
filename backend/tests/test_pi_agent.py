@@ -177,6 +177,18 @@ class TestArtifacts:
 
         assert is_usable_artifact(f) is True
 
+    def test_collect_skips_video_intermediate_directories(self, tmp_path):
+        workspace = tmp_path / "ws"
+        (workspace / "build" / "frames").mkdir(parents=True)
+        (workspace / "ref_frames").mkdir()
+        (workspace / "final.mp4").write_bytes(b"\x00\x00\x00\x18ftypmp42")
+        (workspace / "build" / "frames" / "0000.png").write_bytes(b"\x89PNG\r\n\x1a\nframe")
+        (workspace / "ref_frames" / "f00.png").write_bytes(b"\x89PNG\r\n\x1a\nref")
+
+        results = collect_new_files(workspace, set(), agent_id="a")
+
+        assert [r["name"] for r in results] == ["final.mp4"]
+
     def test_empty_file_rejected(self, tmp_path):
         f = tmp_path / "empty.txt"
         f.write_text("", encoding="utf-8")
