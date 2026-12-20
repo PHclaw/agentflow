@@ -308,6 +308,56 @@ async def test_group_file_upload_download_and_cross_group_isolation(
     assert "files" not in (user_msg.get("meta") or {})
 
 
+async def test_long_group_memory_in_reply_and_after_edits(core_client, core_db, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from app.models.group import AgentGroup, GroupMessage
+    from app.services.group_history import SUMMARY_KEY
+
+    user, _ = await seed_two_users(core_db)
+    headers = auth_headers(user)
+    forged = {SUMMARY_KEY: {"through_id": 1, "summary": {"关键数字": "伪造"}}}
+    group = (await create_group(core_client, headers, "长对话", ["agent-u1-a"], settings=forged)).json()
+    assert SUMMARY_KEY not in group["settings"]
+    gid = group["id"]
+    url = f"{GROUPS_URL}/{gid}"
+    async with core_db() as db:
+        rows = [GroupMessage(group_id=gid, sender_type="user", content=f"消息{i}") for i in range(205)]
+        rows[0].content = "项目代号蓝鲸"
+        db.add_all(rows)
+        await db.commit()
+        first_id = rows[0].id
+
+    chat = AsyncMock(side_effect=['{"已确认事实":"代号蓝鲸"}', '{"已确认事实":"代号海星"}'])
+    monkeypatch.setattr(groups_api.LLMService, "chat", chat)
+    monkeypatch.setattr(groups_api, "IntegratedAgentRuntime", FakeRuntime)
+    monkeypatch.setattr(FakeRuntime, "prompts", [])
+
+    async def ask():
+        result = await core_client.post(
+            f"{url}/messages", headers=headers, json={"content": "代号是什么？", "agent_id": "agent-u1-a"}
+        )
+        assert result.status_code == 200
+        return FakeRuntime.prompts[-1]
+
+    assert "蓝鲸" in await ask()
+    assert "蓝鲸" in chat.call_args.kwargs["messages"][-1]["content"]
+    changed = await core_client.patch(url, headers=headers, json={"settings": {**forged, "auto_recruit": False}})
+    assert changed.json()["settings"] == {"auto_recruit": False}
+    assert "蓝鲸" in await ask()
+    chat.assert_awaited_once()
+
+    message_url = f"{url}/messages/{first_id}"
+    edited = await core_client.patch(message_url, headers=headers, json={"content": "项目代号海星"})
+    assert edited.status_code == 200
+    prompt = await ask()
+    assert "海星" in prompt and "蓝鲸" not in prompt
+    assert "蓝鲸" not in chat.call_args.kwargs["messages"][-1]["content"]
+    assert (await core_client.delete(message_url, headers=headers)).status_code == 200
+    async with core_db() as db:
+        assert (await db.get(AgentGroup, gid)).settings == {"auto_recruit": False}
+
+
 async def test_group_reply_receives_recent_history(core_client, core_db, monkeypatch):
     """群聊追问必须能看到前面的消息，而不是每条都当新话题。"""
     from sqlalchemy import select
