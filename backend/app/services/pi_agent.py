@@ -78,8 +78,13 @@ if sys.platform == "win32":  # pragma: no cover - 平台相关
     except Exception:  # noqa: BLE001
         pass
 
-# 工作区扫描时始终跳过的目录
-_SKIP_DIR_NAMES = {"skills", "node_modules", "__pycache__", ".git"}
+# 工作区扫描时始终跳过的目录。
+# build/frames/ref_frames 是视频生成常见中间目录：逐帧 PNG、临时 HTML、
+# 音频素材都不是用户要的产物，不该占满附件列表（实测一次生成回传 50 个附件）。
+_SKIP_DIR_NAMES = {
+    "skills", "node_modules", "__pycache__", ".git",
+    "build", "frames", "ref_frames", "final_frames",
+}
 # 单次最多回传的产物数量
 _MAX_ARTIFACTS = 50
 
