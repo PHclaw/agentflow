@@ -6,7 +6,7 @@
 
 <br>
 
-<p align="center">▶ <a href="https://github.com/PHclaw/agentflow/releases/download/assets-2026-12-16/agentflow-promo-720p.mp4">Watch the 1-minute promo</a> (GitHub Release, 4.7 MB)</p>
+<p align="center">▶ <a href="https://github.com/PHclaw/agentflow/releases/download/assets-2026-12-18/agentflow-group-promo.mp4">Watch the 20-second promo</a> (GitHub Release, 2.0 MB) · <a href="https://github.com/PHclaw/agentflow/releases/download/assets-2026-12-16/agentflow-promo-720p.mp4">Full walkthrough (legacy)</a></p>
 
 [![Stars](https://img.shields.io/github/stars/PHclaw/agentflow?style=flat-square&logo=github&label=Stars&color=6366F1)](https://github.com/PHclaw/agentflow/stargazers)
 [![Forks](https://img.shields.io/github/forks/PHclaw/agentflow?style=flat-square&label=Forks&color=00D9C0)](https://github.com/PHclaw/agentflow/forks)
