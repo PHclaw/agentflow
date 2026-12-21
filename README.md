@@ -33,6 +33,8 @@
 
 <sub>无需安装 · 浏览器打开即可试用 · 注册即可创建自己的 Agent</sub>
 
+> 当前 Demo 是裸 IP 临时环境（HTTP，无 HTTPS）；正式部署的域名、备案与 HTTPS 配置见 [部署指南](docs/DEPLOYMENT.md#2-域名与-https)。
+
 <br>
 
 [功能演示](#-功能演示) · [快速开始](#-快速开始) · [核心特性](#-核心特性) · [内置技能](#-内置技能) · [文档](#-文档) · [常见问题](docs/FAQ.md)
@@ -553,7 +555,7 @@ Issue → Fork → Branch → Develop → Test → PR → Review → Merge
 | 渠道 | 地址 |
 |:--|:--|
 | 常见问题解答 | [docs/FAQ.md](docs/FAQ.md) |
-| 在线体验 | [http://159.75.21.251:3000/](http://159.75.21.251:3000/) |
+| 在线体验 | [http://159.75.21.251:3000/](http://159.75.21.251:3000/)（裸 IP 临时演示，无 HTTPS；正式部署见[域名与 HTTPS](docs/DEPLOYMENT.md#2-域名与-https)） |
 | 问题反馈 | [Issues 页面](https://github.com/PHclaw/agentflow/issues) |
 | 功能建议 | [Discussions 页面](https://github.com/PHclaw/agentflow/discussions) |
 

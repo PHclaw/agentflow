@@ -176,7 +176,116 @@ docker build \
 
 ---
 
-## 2. 裸机直跑（不用 Docker）
+## 2. 域名与 HTTPS
+
+先回答「要不要备案」：**看服务器地域，不看项目本身**。下面示例统一用
+`demo.example.com`。
+
+| 部署位置 | 中国大陆 ICP 备案 | 可用 HTTPS |
+|:--|:--:|:--|
+| 中国大陆服务器 + 自有域名 | 需要 | 备案通过后再启用域名访问 |
+| 香港 / 海外服务器 + 自有域名 | 不需要中国大陆 ICP | Cloudflare 免费证书或 Let's Encrypt |
+| 仅 IP 临时 Demo | 不涉及 | 只能 HTTP，或不受浏览器信任的自签名证书 |
+
+> ICP 规则以接入商和当地管局要求为准；这里只给部署路径，不构成法律意见。
+
+### 中国大陆服务器 + 域名
+
+域名要解析到中国大陆服务器并对外提供 Web 服务时，先完成 ICP 备案：
+
+1. 在阿里云 / 腾讯云 / 华为云的「ICP 备案」入口提交。
+2. 准备备案主体资料：企业营业执照 + 法人身份，或个人身份证；再备域名证书、
+   服务器实例与负责人核验（人脸核验、短信核验）。
+3. 管局审核通常约 **1–3 周**，不同地区会有差异；备案期间继续用 IP 访问。
+4. 换云厂商或新增接入时还要办「接入备案」，不是一次备案永久通用。
+
+备案通过后，用云厂商的负载均衡 / CDN 终止 TLS，证书绑定
+`demo.example.com`，回源到本机 `127.0.0.1:3000`。
+
+### 香港 / 海外服务器 + 域名
+
+无需中国大陆 ICP 备案（仍需遵守服务器所在地法规）。Cloudflare 免费套餐最省事：
+
+1. **DNS**：加一条 `A` 记录，`demo.example.com` → 服务器公网 IP，代理状态开
+   （橙色云）。
+2. **SSL/TLS → Overview**：加密模式选 **Full (strict)**。
+3. **SSL/TLS → Origin Server**：创建 Origin Certificate，域名填
+   `demo.example.com`，把生成的 PEM / key 装到服务器（见下方 nginx 示例）。
+4. **SSL/TLS → Edge Certificates**：Cloudflare 自动签发边缘证书；开启
+   **Always Use HTTPS**。
+
+只想临时演示也可先用 **Flexible**，Cloudflare 到源站走 HTTP，不用装源站证书；
+但链路未加密，不要用于登录和生产数据。
+
+### nginx 反代要不要改
+
+Docker 推荐路径里**不用改** `frontend/nginx.conf`：容器里的 nginx 已经监听 3000，
+并把 `/api`、`/static`、`/ws` 反代到后端。让外层 nginx / Cloudflare 在 443 终止
+TLS，再把请求转到 `127.0.0.1:3000` 即可；后端 8001 端口保持不对外开放。
+
+在服务器上装一层 nginx 终止 TLS 的最小示例：
+
+```nginx
+server {
+    listen 80;
+    server_name demo.example.com;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    server_name demo.example.com;
+
+    ssl_certificate     /etc/ssl/cloudflare/demo.example.com.pem;
+    ssl_certificate_key /etc/ssl/cloudflare/demo.example.com.key;
+
+    client_max_body_size 300m;
+    client_body_timeout 300s;
+
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+    }
+}
+```
+
+`proxy_buffering off` 保证 SSE 逐字输出；WebSocket 升级头必须透传；
+`client_max_body_size` 不能小于内部 nginx 的 `300m`。
+
+### `.env` 怎么填
+
+```env
+# 完整 origin：scheme + host（+ port），逗号分隔，不要写路径或结尾斜杠
+CORS_ORIGINS=https://demo.example.com
+PUBLIC_BASE_URL=https://demo.example.com
+```
+
+- `PUBLIC_BASE_URL` 填对外 HTTPS 域名，邮件中的品牌图片靠它拼绝对地址。
+- Docker 部署下前端与 API 同源，`CORS_ORIGINS` 一般保留默认值即可；只有前端
+  在另一个域名、或移动端 WebView 跨域访问时才需要显式设置。一旦设置就会
+  **覆盖**默认值，必须把所有实际使用的 origin 都列上，否则登录会静默失败。
+- **不要把 `.env`、`*.key`、证书私钥或密钥提交进仓库**；生产 `.env` 权限设
+  `600`，证书单独放在 Web 服务可读、版本库之外。
+
+### 仅 IP 临时 Demo
+
+`http://159.75.21.251:3000` 这类裸 IP 可以直接试用，但：没有 HTTPS（浏览器和
+微信等客户端会提示不安全）、信任度低、部分平台会拦截 HTTP 或混合内容，且无法
+绑定可信证书。仅用于内部演示，正式对外请按上面的路径配域名和 HTTPS。
+
+---
+
+## 3. 裸机直跑（不用 Docker）
 
 前置：Python 3.13（与 `requirements-docker.txt` 对齐）、Node 20+、
 （可选）PostgreSQL + pgvector、Redis。
@@ -210,7 +319,7 @@ npm run build                        # 产物在 dist/
 
 ---
 
-## 3. 部署后自检
+## 4. 部署后自检
 
 ```bash
 # 前端能拿到页面
@@ -236,7 +345,7 @@ docker compose logs backend | grep -A3 "MAIL_ENABLED=false"
 
 ---
 
-## 4. 常见问题
+## 5. 常见问题
 
 **构建时 `failed to resolve source metadata for docker.io/library/...`**
 Docker Hub 连不上。用 `--build-arg BASE_REGISTRY=docker.m.daocloud.io`，或在
@@ -273,7 +382,7 @@ nginx 的 `client_max_body_size` 太小。`frontend/nginx.conf` 里现在是 `30
 
 ---
 
-## 5. 安全清单（上生产前）
+## 6. 安全清单（上生产前）
 
 - [ ] `JWT_SECRET_KEY` 已换成随机值
 - [ ] `DEBUG=false`（否则接口会把内部异常原文返回给调用方）
