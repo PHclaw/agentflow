@@ -34,6 +34,8 @@ Runs on SQLite out of the box, so a single machine is enough — and every byte 
 
 <sub>No install needed · just open it in a browser · sign up and build your own Agent</sub>
 
+> The demo is a temporary IP endpoint over HTTP (no HTTPS). For domain, ICP filing, and HTTPS setup, see the [Deployment Guide](docs/DEPLOYMENT.md#2-域名与-https).
+
 <br>
 
 [Product demo](#️-product-demo) · [Quick start](#-quick-start) · [Features](#-features) · [Built-in skills](#-built-in-skills) · [Docs](#-docs) · [FAQ](docs/FAQ.md)
@@ -562,7 +564,7 @@ Released under the **Apache License 2.0**. Full text in [LICENSE](LICENSE). Thir
 | Channel | Where |
 |:--|:--|
 | FAQ | [docs/FAQ.md](docs/FAQ.md) |
-| Live demo | [http://159.75.21.251:3000/](http://159.75.21.251:3000/) |
+| Live demo | [http://159.75.21.251:3000/](http://159.75.21.251:3000/) (temporary IP, HTTP only; see [domain & HTTPS](docs/DEPLOYMENT.md#2-域名与-https) for production) |
 | Bug reports | [Issues](https://github.com/PHclaw/agentflow/issues) |
 | Feature requests | [Discussions](https://github.com/PHclaw/agentflow/discussions) |
 
