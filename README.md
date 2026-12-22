@@ -37,6 +37,10 @@
 
 <br>
 
+<sub>当前为临时 IP Demo（HTTP）；正式域名与 HTTPS 配置见 [部署指南](docs/DEPLOYMENT.md)。</sub>
+
+<br>
+
 [功能演示](#-功能演示) · [快速开始](#-快速开始) · [核心特性](#-核心特性) · [内置技能](#-内置技能) · [文档](#-文档) · [常见问题](docs/FAQ.md)
 
 [📖 文档站](https://phclaw.github.io/agentflow/) · [Wiki 入门](https://github.com/PHclaw/agentflow/wiki) · [💬 Discussions](https://github.com/PHclaw/agentflow/discussions)
