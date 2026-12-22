@@ -2,6 +2,12 @@
 
 > 本页由 README 拆分而来，内容与代码同步维护。返回 [README](../README.md)。
 
+## 2026-12-21 — 文档：域名、HTTPS 与备案说明
+
+- **文档**：部署指南新增域名与 HTTPS 路径，区分中国大陆备案、香港/海外 Cloudflare、临时 IP Demo 三种方案。
+- **配置**：补充 `PUBLIC_BASE_URL` / `CORS_ORIGINS` 示例、Cloudflare Tunnel 方案和部署后验证清单。
+- **README**：中英文 Demo 入口同步标注“临时 IP Demo”，并链接到部署指南。
+
 ## 2026-12-21 — 官方宣传片升级
 
 - **品牌**：将群聊 + PiAgent 生成的 20 秒白底 SaaS 产品演示片设为 README 顶部官方宣传片。

@@ -36,6 +36,10 @@ Runs on SQLite out of the box, so a single machine is enough — and every byte 
 
 <br>
 
+<sub>Temporary IP demo over HTTP; see the [Deployment Guide](docs/DEPLOYMENT.md) for domain and HTTPS setup.</sub>
+
+<br>
+
 [Product demo](#️-product-demo) · [Quick start](#-quick-start) · [Features](#-features) · [Built-in skills](#-built-in-skills) · [Docs](#-docs) · [FAQ](docs/FAQ.md)
 
 [📖 Docs site](https://phclaw.github.io/agentflow/) · [Wiki](https://github.com/PHclaw/agentflow/wiki) · [💬 Discussions](https://github.com/PHclaw/agentflow/discussions)
