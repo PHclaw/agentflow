@@ -6,7 +6,7 @@
 
 <br>
 
-<p align="center">▶ <a href="https://github.com/PHclaw/agentflow/releases/download/assets-2026-12-16/agentflow-promo-720p.mp4">Watch the 1-minute promo</a> (GitHub Release, 4.7 MB)</p>
+<p align="center">▶ <a href="https://github.com/PHclaw/agentflow/releases/download/assets-2026-12-18/agentflow-group-promo.mp4">Watch the 20-second promo</a> (GitHub Release, 2.0 MB) · <a href="https://github.com/PHclaw/agentflow/releases/download/assets-2026-12-16/agentflow-promo-720p.mp4">Full walkthrough (legacy)</a></p>
 
 [![Stars](https://img.shields.io/github/stars/PHclaw/agentflow?style=flat-square&logo=github&label=Stars&color=6366F1)](https://github.com/PHclaw/agentflow/stargazers)
 [![Forks](https://img.shields.io/github/forks/PHclaw/agentflow?style=flat-square&label=Forks&color=00D9C0)](https://github.com/PHclaw/agentflow/forks)
@@ -33,6 +33,12 @@ Runs on SQLite out of the box, so a single machine is enough — and every byte 
 <br>
 
 <sub>No install needed · just open it in a browser · sign up and build your own Agent</sub>
+
+> The demo is a temporary IP endpoint over HTTP (no HTTPS). For domain, ICP filing, and HTTPS setup, see the [Deployment Guide](docs/DEPLOYMENT.md#2-域名与-https).
+
+<br>
+
+<sub>Temporary IP demo over HTTP; see the [Deployment Guide](docs/DEPLOYMENT.md) for domain and HTTPS setup.</sub>
 
 <br>
 
@@ -562,7 +568,7 @@ Released under the **Apache License 2.0**. Full text in [LICENSE](LICENSE). Thir
 | Channel | Where |
 |:--|:--|
 | FAQ | [docs/FAQ.md](docs/FAQ.md) |
-| Live demo | [http://159.75.21.251:3000/](http://159.75.21.251:3000/) |
+| Live demo | [http://159.75.21.251:3000/](http://159.75.21.251:3000/) (temporary IP, HTTP only; see [domain & HTTPS](docs/DEPLOYMENT.md#2-域名与-https) for production) |
 | Bug reports | [Issues](https://github.com/PHclaw/agentflow/issues) |
 | Feature requests | [Discussions](https://github.com/PHclaw/agentflow/discussions) |
 

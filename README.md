@@ -5,7 +5,7 @@
 
 <br>
 
-<p align="center">▶ <a href="https://github.com/PHclaw/agentflow/releases/download/assets-2026-12-16/agentflow-promo-720p.mp4">观看 1 分钟宣传片</a>（GitHub Release，4.7 MB）</p>
+<p align="center">▶ <a href="https://github.com/PHclaw/agentflow/releases/download/assets-2026-12-18/agentflow-group-promo.mp4">观看 20 秒宣传片</a>（GitHub Release，2.0 MB）· <a href="https://github.com/PHclaw/agentflow/releases/download/assets-2026-12-16/agentflow-promo-720p.mp4">完整版录屏（旧版）</a></p>
 
 [![Stars](https://img.shields.io/github/stars/PHclaw/agentflow?style=flat-square&logo=github&label=Stars&color=6366F1)](https://github.com/PHclaw/agentflow/stargazers)
 [![Forks](https://img.shields.io/github/forks/PHclaw/agentflow?style=flat-square&label=Forks&color=00D9C0)](https://github.com/PHclaw/agentflow/forks)
@@ -32,6 +32,12 @@
 <br>
 
 <sub>无需安装 · 浏览器打开即可试用 · 注册即可创建自己的 Agent</sub>
+
+> 当前 Demo 是裸 IP 临时环境（HTTP，无 HTTPS）；正式部署的域名、备案与 HTTPS 配置见 [部署指南](docs/DEPLOYMENT.md#2-域名与-https)。
+
+<br>
+
+<sub>当前为临时 IP Demo（HTTP）；正式域名与 HTTPS 配置见 [部署指南](docs/DEPLOYMENT.md)。</sub>
 
 <br>
 
@@ -553,7 +559,7 @@ Issue → Fork → Branch → Develop → Test → PR → Review → Merge
 | 渠道 | 地址 |
 |:--|:--|
 | 常见问题解答 | [docs/FAQ.md](docs/FAQ.md) |
-| 在线体验 | [http://159.75.21.251:3000/](http://159.75.21.251:3000/) |
+| 在线体验 | [http://159.75.21.251:3000/](http://159.75.21.251:3000/)（裸 IP 临时演示，无 HTTPS；正式部署见[域名与 HTTPS](docs/DEPLOYMENT.md#2-域名与-https)） |
 | 问题反馈 | [Issues 页面](https://github.com/PHclaw/agentflow/issues) |
 | 功能建议 | [Discussions 页面](https://github.com/PHclaw/agentflow/discussions) |
 

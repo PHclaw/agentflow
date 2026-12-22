@@ -529,10 +529,12 @@ def spawn_line_reader(
     queue: Queue,
     timeout: int,
     env: dict[str, str] | None = None,
+    proc_holder: dict[str, subprocess.Popen] | None = None,
 ) -> None:
     """在（线程中的）子进程里逐行读取 stdout 并放入 queue。
 
     放入的消息形如 ``("line", 文本)`` / ``("done", 返回码)`` / ``("error", 说明)``。
+    ``proc_holder`` 把 Popen 句柄交回调用方，以便总超时时从外部终止子进程。
     单独抽成模块级函数，便于测试时替换。
     """
     try:
@@ -544,6 +546,8 @@ def spawn_line_reader(
             env=env,
             creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
         )
+        if proc_holder is not None:
+            proc_holder["proc"] = proc
         try:
             for raw in proc.stdout:
                 text = raw.decode("utf-8", errors="replace").strip()
@@ -554,6 +558,20 @@ def spawn_line_reader(
             queue.put(("done", proc.returncode))
     except Exception as exc:  # noqa: BLE001 - 需要把失败原因回传给调用方
         queue.put(("error", str(exc)))
+
+
+def terminate_process(proc: subprocess.Popen | None) -> None:
+    """终止仍在运行的 PiAgent 子进程；已退出的进程不重复处理。"""
+    if proc is None or proc.poll() is not None:
+        return
+    try:
+        proc.terminate()
+        proc.wait(timeout=3)
+    except (OSError, subprocess.TimeoutExpired):
+        try:
+            proc.kill()
+        except OSError:  # pragma: no cover - 进程刚退出时竞态
+            pass
 
 
 # pi 从环境变量读取各 provider 的密钥；pydantic 读 .env 不会写回 os.environ，
@@ -729,7 +747,7 @@ class PiAgentRunner:
             return
 
         workspace = pi_agent_workspace(agent_id)
-        effective_timeout = timeout or self.timeout
+        effective_timeout = timeout if timeout is not None else self.timeout
         skill_files = resolve_skill_files(skills)
         system_prompt = build_system_prompt(agent) if agent is not None else build_system_prompt(None)
 
@@ -742,6 +760,8 @@ class PiAgentRunner:
 
         files_before = snapshot_workspace(workspace)
         parser = PiEventParser()
+        process_holder: dict[str, subprocess.Popen] = {}
+        failed = False
 
         try:
             args = self.build_command(
@@ -754,31 +774,46 @@ class PiAgentRunner:
             logger.info("PiAgent 启动 agent=%s skills=%d workspace=%s", agent_id, len(skill_files), workspace)
 
             queue: Queue = Queue()
+            loop = asyncio.get_running_loop()
+            deadline = loop.time() + effective_timeout
             thread = threading.Thread(
                 target=spawn_line_reader,
                 args=(cmd, str(workspace), queue, effective_timeout, build_subprocess_env()),
+                kwargs={"proc_holder": process_holder},
                 daemon=True,
             )
             thread.start()
 
             while True:
-                try:
-                    item = queue.get(timeout=effective_timeout + 10)
-                except Empty:
+                # queue.get 是阻塞调用：必须在线程里等，否则长任务没有输出的
+                # 那段时间会把 uvicorn 事件循环整个卡住（#128）。
+                remaining = deadline - loop.time()
+                if remaining <= 0:
+                    terminate_process(process_holder.get("proc"))
                     yield {"type": "error", "content": f"PiAgent 执行超时（{effective_timeout}s）"}
+                    failed = True
                     break
+                try:
+                    item = await asyncio.to_thread(queue.get, timeout=min(remaining, 1.0))
+                except Empty:
+                    continue
 
                 kind = item[0]
                 if kind == "done":
                     break
                 if kind == "error":
                     yield {"type": "error", "content": f"执行错误：{item[1]}"}
+                    failed = True
                     break
 
                 for event in parser.feed_line(item[1]):
                     yield event
 
-            thread.join(timeout=5)
+            await asyncio.to_thread(thread.join, 5)
+
+            if failed:
+                # 超时/失败不产出 done，避免上层把半截结果当成成功落库或计费。
+                return
 
             for event in parser.flush():
                 yield event
@@ -810,6 +845,8 @@ class PiAgentRunner:
             }
 
         finally:
+            # 正常完成时进程已退出；超时、异常或客户端断开时这里负责兜底终止
+            terminate_process(process_holder.get("proc"))
             # 提示词用完即删，避免残留内容被后续请求读到
             try:
                 prompt_file.unlink(missing_ok=True)

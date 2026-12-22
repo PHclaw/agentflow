@@ -9,8 +9,10 @@
 - 通过替换子进程读取器，端到端跑一遍事件流
 - API 开关、路径穿越防护
 """
+import asyncio
 import json
 import subprocess
+import threading
 from pathlib import Path
 
 import pytest
@@ -479,7 +481,7 @@ class TestRunnerStream:
         captured = {}
 
         def install(lines, returncode=0, produce=None):
-            def fake_spawn(cmd, workspace, queue, timeout, env=None):
+            def fake_spawn(cmd, workspace, queue, timeout, env=None, proc_holder=None):
                 captured["cmd"] = list(cmd)
                 captured["workspace"] = workspace
                 captured["env"] = env
@@ -543,7 +545,7 @@ class TestRunnerStream:
     async def test_stream_reports_reader_error(self, workspace, monkeypatch):
         monkeypatch.setattr(pi_mod, "find_pi_executable", lambda configured=None, **kw: "pi")
 
-        def failing_spawn(cmd, workspace, queue, timeout, env=None):
+        def failing_spawn(cmd, workspace, queue, timeout, env=None, proc_holder=None):
             queue.put(("error", "boom"))
 
         monkeypatch.setattr(pi_mod, "spawn_line_reader", failing_spawn)
@@ -553,6 +555,59 @@ class TestRunnerStream:
 
         assert events[0]["type"] == "error"
         assert "boom" in events[0]["content"]
+
+    async def test_stream_does_not_block_event_loop(self, workspace, monkeypatch):
+        ticker_done = threading.Event()
+        captured = {}
+
+        def slow_spawn(cmd, workspace, queue, timeout, env=None, proc_holder=None):
+            # 旧实现会在这里同步阻塞 queue.get，导致事件循环无法运行 ticker
+            captured["ticker_ran"] = ticker_done.wait(1)
+            queue.put(("done", 0))
+
+        monkeypatch.setattr(pi_mod, "find_pi_executable", lambda configured=None, **kw: "pi")
+        monkeypatch.setattr(pi_mod, "spawn_line_reader", slow_spawn)
+
+        async def ticker():
+            await asyncio.sleep(0.05)
+            ticker_done.set()
+
+        tick_task = asyncio.create_task(ticker())
+        events = [e async for e in PiAgentRunner(timeout=5).stream(message="x", agent_id="loop")]
+        await tick_task
+
+        assert captured["ticker_ran"] is True
+        assert events[-1]["type"] == "done"
+
+    async def test_stream_timeout_kills_process_without_success(self, workspace, monkeypatch):
+        terminated = threading.Event()
+
+        class FakeProc:
+            def poll(self):
+                return None
+
+            def terminate(self):
+                terminated.set()
+
+            def kill(self):
+                terminated.set()
+
+            def wait(self, timeout=None):
+                return 0
+
+        def hanging_spawn(cmd, workspace, queue, timeout, env=None, proc_holder=None):
+            proc_holder["proc"] = FakeProc()
+
+        monkeypatch.setattr(pi_mod, "find_pi_executable", lambda configured=None, **kw: "pi")
+        monkeypatch.setattr(pi_mod, "spawn_line_reader", hanging_spawn)
+
+        events = [
+            e async for e in PiAgentRunner(timeout=0.2).stream(message="x", agent_id="timeout")
+        ]
+
+        assert any(e["type"] == "error" and "超时" in e["content"] for e in events)
+        assert not any(e["type"] == "done" for e in events)
+        assert terminated.is_set()
 
     async def test_stream_without_pi_reports_install_hint(self, tmp_path, monkeypatch):
         monkeypatch.setattr(pi_mod, "find_pi_executable", lambda configured=None, **kw: None)
