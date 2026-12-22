@@ -135,7 +135,7 @@ opentelemetry-exporter-otlp-proto-common==1.46.2
 opentelemetry-exporter-otlp-proto-grpc==1.46.2
 opentelemetry-proto==1.46.2
 opentelemetry-sdk==1.46.2
-opentelemetry-semantic-conventions==0.67b1
+opentelemetry-semantic-conventions==0.67b2
 orjson==3.13.0
 ormsgpack==1.13.1
 overrides==7.7.0
