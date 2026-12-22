@@ -78,7 +78,7 @@ email-validator==2.4.0
 et_xmlfile==2.0.0
 fastapi==0.168.3
 filelock==4.6.1
-flatbuffers==25.12.19
+flatbuffers==26.12.11
 fonttools==4.69.1
 frozenlist==1.8.0
 fsspec==2026.9.0
@@ -187,7 +187,7 @@ starlette==1.10.0
 stripe==17.2.0
 tenacity==9.2.1
 tiktoken==0.14.0
-tokenizers==0.23.3
+tokenizers==1.0.0
 tqdm==4.70.2
 truststore==0.10.5
 typer==0.29.4
