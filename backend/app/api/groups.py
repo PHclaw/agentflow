@@ -812,6 +812,38 @@ async def download_group_file(
     return FileResponse(path, filename=path.name)
 
 
+class CancelRequest(BaseModel):
+    # 被取消的那条用户消息 id，用于把系统提示挂到对应消息下
+    reply_to: Optional[int] = None
+
+
+@router.post("/{group_id}/cancel")
+async def cancel_execution(
+    group_id: str,
+    data: CancelRequest,
+    db: AsyncSession = Depends(get_db),
+    user_id: str = Depends(get_current_user_id),
+) -> dict[str, Any]:
+    """记录一条「已取消」系统消息。
+
+    客户端点取消时先调这个接口（独立请求、正常 db 会话），再 abort SSE；
+    SSE 断开会由 PiAgent 运行时的 finally 终止子进程（#147）。
+    不在 SSE 生成器里写库：客户端断开会取消该任务，写入会被一起回滚。
+    """
+    await _get_group_or_404(db, group_id, user_id)
+    user = await resolve_user(db, user_id)
+    asked_by = display_name_of_user(user)
+    msg = await save_message(
+        db,
+        group_id,
+        "system",
+        f"{asked_by} 已取消本次执行",
+        meta={"cancelled": True, "reply_to": data.reply_to},
+    )
+    await db.commit()
+    return {"ok": True, "id": msg.id, "content": msg.content}
+
+
 # ---------------------------------------------------------------- 发送消息（SSE）
 @router.post("/{group_id}/messages")
 async def send_message(
