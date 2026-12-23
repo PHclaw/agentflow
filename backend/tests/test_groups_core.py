@@ -424,3 +424,51 @@ async def test_group_reply_receives_recent_history(core_client, core_db, monkeyp
     assert "本群最近的消息" in captured[-1]
     assert "记住项目代号是蓝鲸" in captured[-1]
     assert "项目代号是什么？" in captured[-1]
+
+
+async def test_cancel_execution_records_system_message(core_client, core_db):
+    """取消接口落一条系统消息，前端刷新能看到取消痕迹，且只限群成员。"""
+    user1, user2 = await seed_two_users(core_db)
+    group = (await create_group(core_client, auth_headers(user1), "取消群", ["agent-u1-a"])).json()
+    gid = group["id"]
+
+    async with core_db() as session:
+        from app.services.group_chat import save_message
+
+        user_msg = await save_message(session, gid, "user", "帮我生成视频", sender_name="PH")
+        await session.commit()
+        user_msg_id = user_msg.id
+
+    resp = await core_client.post(
+        f"{GROUPS_URL}/{gid}/cancel",
+        headers=auth_headers(user1),
+        json={"reply_to": user_msg_id},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["ok"] is True
+
+    # 非群成员不能写取消消息
+    forbidden = await core_client.post(
+        f"{GROUPS_URL}/{gid}/cancel",
+        headers=auth_headers(user2),
+        json={"reply_to": user_msg_id},
+    )
+    assert forbidden.status_code == 404
+
+    async with core_db() as session:
+        from sqlalchemy import select
+
+        from app.models.group import GroupMessage
+
+        rows = (
+            await session.scalars(
+                select(GroupMessage).where(
+                    GroupMessage.group_id == gid,
+                    GroupMessage.sender_type == "system",
+                )
+            )
+        ).all()
+        assert len(rows) == 1
+        assert "已取消本次执行" in rows[0].content
+        assert (rows[0].meta or {}).get("cancelled") is True
+        assert (rows[0].meta or {}).get("reply_to") == user_msg_id

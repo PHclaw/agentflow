@@ -636,8 +636,8 @@ export type PendingUpload = {
 export type GroupStreamEvent = {
   type: 'routing' | 'route_decision' | 'system_message' | 'agent_start'
   | 'agent_chunk' | 'agent_done' | 'error' | 'done'
-  | 'thinking' | 'tool_call' | 'log' | 'mode_switch' | 'handoff'
-  | 'member_joined'
+  | 'thinking' | 'tool_call' | 'log' | 'text' | 'mode_switch' | 'handoff'
+  | 'member_joined' | 'cancel'
   // 群里没人能做时，后端按任务现场创建并拉入的成员
   member?: { id: string; name: string; description?: string | null }
   // 转交：from 说完的话放在 carried 里，前端把它留在时间线上
@@ -736,6 +736,14 @@ export const groups = {
   /** 把自己已有的 Agent 拉进群 */
   addMembers: (groupId: string, agentIds: string[]) =>
     api.patch(`/groups/${groupId}`, { agent_ids: agentIds }) as Promise<GroupDetail>,
+
+  /** 记录「已取消」系统消息；调用后再 abort SSE 让后端终止子进程 */
+  cancel: (groupId: string, replyTo?: number) =>
+    api.post(`/groups/${groupId}/cancel`, { reply_to: replyTo }) as Promise<{
+      ok: boolean
+      id: number
+      content: string
+    }>,
 
   messages: (groupId: string, limit = 100, keyword?: string) =>
     api.get(

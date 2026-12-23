@@ -472,6 +472,14 @@ export default function GroupChatPage() {
   const [input, setInput] = useState('')
   const [sending, setSending] = useState(false)
   const [routingHint, setRoutingHint] = useState<string | null>(null)
+  // 长任务进度展示（耗时 / 阶段 / 最近一次工具调用）
+  const [taskStartedAt, setTaskStartedAt] = useState<number | null>(null)
+  const [taskElapsed, setTaskElapsed] = useState(0)
+  const [taskStage, setTaskStage] = useState('')
+  const [recentTool, setRecentTool] = useState('')
+  const [cancelling, setCancelling] = useState(false)
+  const cancelledByUser = useRef(false)
+  const currentUserMsgId = useRef<number | null>(null)
 
   // 飞书式交互：引用回复 + @ 选择器
   const [replyTo, setReplyTo] = useState<GroupMessageItem | null>(null)
@@ -534,6 +542,15 @@ export default function GroupChatPage() {
     void loadList()
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // 长任务计时：每秒刷新一次已用时间
+  useEffect(() => {
+    if (!sending || !taskStartedAt) return
+    const timer = setInterval(() => {
+      setTaskElapsed(Math.floor((Date.now() - taskStartedAt) / 1000))
+    }, 1000)
+    return () => clearInterval(timer)
+  }, [sending, taskStartedAt])
+
   // 载入当前群
   useEffect(() => {
     if (!activeId) {
@@ -571,6 +588,34 @@ export default function GroupChatPage() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeId, searchText, scrollToBottom])
+
+  // 取消后重新拉一次消息，把后端落库的「已取消」系统消息显示出来
+  const reloadMessages = useCallback(async () => {
+    if (!activeId) return
+    try {
+      const m = await groupsApi.messages(activeId, 100, searchText)
+      setMessages(m.messages || [])
+      setBubbles((m.messages || []).map((x) => ({ kind: 'message', data: x })))
+      scrollToBottom()
+    } catch {
+      // 刷新失败不覆盖当前界面
+    }
+  }, [activeId, searchText, scrollToBottom])
+
+  const handleCancel = async () => {
+    if (!sending || cancelling) return
+    cancelledByUser.current = true
+    setCancelling(true)
+    setTaskStage('正在取消…')
+    setRoutingHint('正在取消执行，子进程会被终止…')
+    // 先落系统消息（独立请求，不受 SSE 断开影响），再中断流让后端杀掉子进程
+    try {
+      if (activeId) await groupsApi.cancel(activeId, currentUserMsgId.current ?? undefined)
+    } catch {
+      // 落库失败也不阻断取消
+    }
+    abortRef.current?.abort()
+  }
 
   useEffect(() => {
     if (!showCreate || allAgents.length) return
@@ -941,6 +986,13 @@ export default function GroupChatPage() {
     setExplicitAgentId(null)
     setSending(true)
     setRoutingHint(null)
+    cancelledByUser.current = false
+    currentUserMsgId.current = null
+    setCancelling(false)
+    setTaskStartedAt(Date.now())
+    setTaskElapsed(0)
+    setTaskStage('正在判断谁来接…')
+    setRecentTool('')
 
     // 先把用户消息推到界面；临时 id 为负，等落库后用正式的 id
     const now = new Date().toISOString()
@@ -1058,6 +1110,7 @@ export default function GroupChatPage() {
         if (evt.type === 'routing') {
           // 把临时负数 id 换成数据库正式 id，否则后续引用块找不到这条消息
           if (evt.user_message_id) {
+            currentUserMsgId.current = evt.user_message_id
             setBubbles((prev) =>
               prev.map((b) =>
                 b.kind === 'message' && b.data.id < 0
@@ -1067,11 +1120,13 @@ export default function GroupChatPage() {
             )
           }
           setRoutingHint('正在判断谁来接…')
+          setTaskStage('正在判断谁来接…')
           continue
         }
 
         if (evt.type === 'route_decision') {
           setRoutingHint(null)
+          if (evt.agent) setTaskStage(`${evt.agent} 准备执行`)
           if (!evt.agent) {
             // 没人接：用系统消息展示原因
             setBubbles((prev) => prev.filter((b) => b.kind !== 'routing'))
@@ -1113,11 +1168,16 @@ export default function GroupChatPage() {
 
         // PiAgent 事件：把执行进度写进「正在输入」气泡，
         // 否则它整段只显示三个字，用户以为卡死了。
-        if (evt.type === 'thinking' || evt.type === 'tool_call' || evt.type === 'log') {
+        if (evt.type === 'thinking' || evt.type === 'tool_call' || evt.type === 'log' || evt.type === 'text') {
           const label =
-            evt.type === 'thinking' ? '思考中' : evt.type === 'tool_call' ? '调用工具' : '执行'
+            evt.type === 'thinking' ? '思考中'
+              : evt.type === 'tool_call' ? '调用工具'
+              : evt.type === 'text' ? '生成回复'
+              : '执行'
           const detail = String((evt as any).content || (evt as any).text || '').slice(0, 60)
           const line = detail ? `${label}：${detail}` : `${label}…`
+          setTaskStage(label)
+          if (evt.type === 'tool_call') setRecentTool(detail || '工具调用')
           setRoutingHint(line)
           setBubbles((prev) => {
             const next = [...prev]
@@ -1193,6 +1253,9 @@ export default function GroupChatPage() {
             ]
           })
           pendingAgent = null
+          setTaskStartedAt(null)
+          setTaskStage('')
+          setRecentTool('')
           // 产物已经在气泡里以附件卡呈现，不必再在输入框上方留一行提示
           setRoutingHint(null)
           scrollToBottom()
@@ -1201,13 +1264,22 @@ export default function GroupChatPage() {
 
         if (evt.type === 'error') {
           setRoutingHint(evt.content || '执行出错')
+          setTaskStage('执行出错')
           continue
         }
       }
     } catch (e: any) {
-      if (e?.name !== 'AbortError') setRoutingHint('连接中断，请重试')
+      if (cancelledByUser.current) {
+        setRoutingHint('已取消执行')
+        setTaskStage('已取消')
+      } else if (e?.name !== 'AbortError') {
+        setRoutingHint('连接中断，请重试')
+        setTaskStage('连接中断')
+      }
     } finally {
       setSending(false)
+      setCancelling(false)
+      setTaskStartedAt(null)
       // 同时清掉 pending：PiAgent 模式下若中途失败或没收到 agent_done，
       // 「正在输入…」会永远留在界面上（之前就是这个表现）。
       setBubbles((prev) =>
@@ -1215,6 +1287,10 @@ export default function GroupChatPage() {
       )
       abortRef.current = null
       void loadList()
+      // 取消时后端会落一条系统消息，稍等落库完成后重拉，让用户看到明确痕迹
+      if (cancelledByUser.current) {
+        setTimeout(() => void reloadMessages(), 300)
+      }
     }
   }
 
@@ -1835,6 +1911,29 @@ export default function GroupChatPage() {
                 />
               </div>
 
+              {/* 长任务进度：耗时 + 阶段 + 最近工具 + 取消入口 */}
+              {sending && (taskStage || taskElapsed > 0) && (
+                <div className="mb-2 flex items-center gap-2 rounded-lg border border-brand-200 bg-brand-50/70 px-3 py-2 text-[11px] text-brand-800">
+                  <span className="inline-block h-2 w-2 shrink-0 animate-pulse rounded-full bg-brand-500" />
+                  <span className="shrink-0 font-mono tabular-nums font-medium">
+                    {String(Math.floor(taskElapsed / 60)).padStart(2, '0')}:
+                    {String(taskElapsed % 60).padStart(2, '0')}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate" title={recentTool || taskStage}>
+                    {taskStage}
+                    {recentTool && taskStage === '调用工具' ? ` · ${recentTool}` : ''}
+                  </span>
+                  <button
+                    onClick={() => void handleCancel()}
+                    disabled={cancelling}
+                    className="shrink-0 rounded-md border border-brand-300 bg-white px-2 py-0.5 text-[11px] text-brand-700 hover:bg-brand-100 disabled:opacity-50"
+                    aria-label="取消当前执行"
+                  >
+                    {cancelling ? '取消中…' : '取消'}
+                  </button>
+                </div>
+              )}
+
               {/* 待发送附件：上传进度 / 成功 / 失败重试 */}
               {uploads.length > 0 && (
                 <div className="mb-2 flex flex-wrap gap-1.5">
@@ -1939,11 +2038,16 @@ export default function GroupChatPage() {
                   className="flex-1 resize-none text-sm px-3 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-brand-500"
                 />
                 <button
-                  onClick={() => void handleSend()}
-                  disabled={sending || !input.trim()}
-                  className="h-10 px-4 rounded-lg bg-brand-600 text-white text-sm font-medium disabled:opacity-40 hover:bg-brand-700"
+                  onClick={() => (sending ? handleCancel() : void handleSend())}
+                  disabled={!sending && !input.trim()}
+                  title={sending ? '取消当前执行' : '发送'}
+                  className={`h-10 px-4 rounded-lg text-sm font-medium disabled:opacity-40 ${
+                    sending
+                      ? 'border border-red-200 bg-red-50 text-red-600 hover:bg-red-100'
+                      : 'bg-brand-600 text-white hover:bg-brand-700'
+                  }`}
                 >
-                  {sending ? '处理中' : '发送'}
+                  {sending ? '取消' : '发送'}
                 </button>
               </div>
               {detail.route_mode === 'manual' && mentionQuery === null && (
