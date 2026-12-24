@@ -22,15 +22,7 @@ from ..services.agent_turn import (
     load_or_create_session,
     run_workflow_turn,
 )
-from ..services.entitlement import (
-    Resource,
-)
-from ..services.entitlement import (
-    check as check_quota,
-)
-from ..services.entitlement import (
-    consume as consume_quota,
-)
+from ..services.entitlement import check_chat, consume_chat
 from ..services.integrated_runtime import IntegratedAgentRuntime
 from ..services.llm import LLMNotConfiguredError, humanize_llm_error
 from .auth import get_current_user_id
@@ -149,7 +141,7 @@ async def multi_agent_chat(
         raise HTTPException(status_code=400, detail="agent_ids is required")
 
     # 多 Agent 一次要调多个模型，开销比单轮对话大得多，更要先卡额度
-    await check_quota(db, sub, Resource.MESSAGES)
+    await check_chat(db, sub, None)
 
     try:
         # 使用第一个 agent 作为主运行时
@@ -167,7 +159,7 @@ async def multi_agent_chat(
             session_id=data.session_id,
         )
 
-        await consume_quota(db, sub, Resource.MESSAGES)
+        await consume_chat(db, sub, None)
         await db.commit()
 
         return {
@@ -200,7 +192,7 @@ async def _run_workflow_chat(
                 append_turn(session, data.message, turn.content, turn.files)
                 agent.message_count = (agent.message_count or 0) + 1
                 # 跑完再计数：这一轮模型已经真的花过钱了
-                await consume_quota(db, sub, Resource.MESSAGES)
+                await consume_chat(db, sub, agent)
                 await db.commit()
 
                 # 工作流是一口气执行完的，这里分片下发以保留流式观感
@@ -228,7 +220,7 @@ async def _run_workflow_chat(
 
         append_turn(session, data.message, turn.content, turn.files)
         agent.message_count = (agent.message_count or 0) + 1
-        await consume_quota(db, sub, Resource.MESSAGES)
+        await consume_chat(db, sub, agent)
         await db.commit()
 
         return ChatResponse(
@@ -266,7 +258,7 @@ async def chat(
 
     # 先卡额度再跑模型。反过来做的话，模型调用是真金白银，
     # 等它跑完再拒绝，钱已经花了，用户还会白看到一次回复。
-    await check_quota(db, sub, Resource.MESSAGES)
+    await check_chat(db, sub, agent)
 
     if agent_has_workflow(agent):
         return await _run_workflow_chat(agent, data, db, user_id, sub)
@@ -330,7 +322,7 @@ async def chat(
                 runtime.agent.message_count = (runtime.agent.message_count or 0) + 1
                 # 流式路径的模型调用发生在响应返回之后，用量只能在这里累加。
                 # 放在 try 内而非 finally：LLM 报错时走 except 分支，不该计费。
-                await consume_quota(db, sub, Resource.MESSAGES)
+                await consume_chat(db, sub, agent)
                 await db.commit()
 
                 # 发送完成
@@ -364,7 +356,7 @@ async def chat(
 
         stats = await runtime.get_stats()
 
-        await consume_quota(db, sub, Resource.MESSAGES)
+        await consume_chat(db, sub, agent)
         await db.commit()
 
         return ChatResponse(
@@ -396,7 +388,7 @@ async def chat_with_tools(
     使用 agent-tool-registry 管理工具
     """
     # 工具调用往往要跑好几轮模型，比普通对话更贵，先卡额度
-    await check_quota(db, sub, Resource.MESSAGES)
+    await check_chat(db, sub, None)
 
     try:
         runtime = IntegratedAgentRuntime(
@@ -414,7 +406,7 @@ async def chat_with_tools(
 
         stats = await runtime.get_stats()
 
-        await consume_quota(db, sub, Resource.MESSAGES)
+        await consume_chat(db, sub, None)
         await db.commit()
 
         return ChatResponse(

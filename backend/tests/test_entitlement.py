@@ -772,7 +772,9 @@ class TestMeteringCoverage:
                     continue
 
                 checked += 1
-                if "check_quota" not in source:
+                # check_chat 是聊天额度的统一封装（内部仍调用 check，
+                # 只对「用户自己的接口」豁免），与 check_quota 同等效力。
+                if "check_quota" not in source and "check_chat" not in source:
                     missing.append(
                         f"{mod.name}{route.path}  ->  {handler.__name__}"
                     )
@@ -894,3 +896,105 @@ class TestQuotaHelpers:
         await async_db.refresh(sub)
         assert sub.messages_used <= limit
         assert sub.messages_used >= limit
+
+
+class TestOwnApiChatQuota:
+    """用户自己的接口不限聊天额度；平台默认接口照常限制。"""
+
+    @pytest.mark.asyncio
+    async def test_uses_own_api_rules(self, async_db, monkeypatch):
+        from types import SimpleNamespace
+
+        from app.services.entitlement import uses_own_api
+
+        async def fake_fresh(db, force=False):
+            return fake_fresh.active
+
+        fake_fresh.active = None
+        monkeypatch.setattr("app.services.llm_config.ensure_fresh", fake_fresh)
+
+        agent = SimpleNamespace(model_config={"provider": "openai", "model": "qwen"})
+        assert await uses_own_api(async_db, agent) is False
+
+        fake_fresh.active = SimpleNamespace(
+            source="database", api_key="sk-user", base_url="https://api.deepseek.com/v1"
+        )
+        assert await uses_own_api(async_db, agent) is True
+
+        # provider=deepseek 在 LLMService 中走 .env 密钥，属于平台默认
+        agent_ds = SimpleNamespace(model_config={"provider": "deepseek", "model": "deepseek-chat"})
+        assert await uses_own_api(async_db, agent_ds) is False
+
+        # .env 回退配置不算用户自己的接口
+        fake_fresh.active = SimpleNamespace(source="env", api_key="x", base_url="y")
+        assert await uses_own_api(async_db, agent) is False
+
+    @pytest.mark.asyncio
+    async def test_own_api_exempts_quota_and_consume(self, async_db, test_user, monkeypatch):
+        from types import SimpleNamespace
+
+        from app.services.entitlement import check_chat, consume_chat
+
+        sub = await ensure_subscription(async_db, test_user.external_id)
+        sub.messages_used = 9999
+        await async_db.commit()
+
+        async def fake_fresh(db, force=False):
+            return SimpleNamespace(source="database", api_key="sk-user", base_url="https://x/v1")
+
+        monkeypatch.setattr("app.services.llm_config.ensure_fresh", fake_fresh)
+        agent = SimpleNamespace(model_config={"provider": "openai"})
+
+        # 额度远超上限也不抛、不扣减
+        await check_chat(async_db, sub, agent)
+        before = sub.messages_used
+        await consume_chat(async_db, sub, agent)
+        assert sub.messages_used == before
+
+    @pytest.mark.asyncio
+    async def test_platform_default_still_enforced(self, async_db, test_user, monkeypatch):
+        from types import SimpleNamespace
+
+        from app.services.entitlement import check_chat
+
+        sub = await ensure_subscription(async_db, test_user.external_id)
+        sub.messages_used = settings.FREE_MESSAGES + 10
+        await async_db.commit()
+
+        async def fake_fresh(db, force=False):
+            return None
+
+        monkeypatch.setattr("app.services.llm_config.ensure_fresh", fake_fresh)
+        agent = SimpleNamespace(model_config={"provider": "openai"})
+        with pytest.raises(QuotaExceeded):
+            await check_chat(async_db, sub, agent)
+
+    @pytest.mark.asyncio
+    async def test_chat_api_exempt_when_own_config(
+        self, async_client, async_db, test_user, test_agent, auth_headers, monkeypatch
+    ):
+        sub = await ensure_subscription(async_db, test_user.external_id)
+        sub.messages_used = settings.FREE_MESSAGES
+        await async_db.commit()
+
+        from types import SimpleNamespace
+
+        async def fake_fresh(db, force=False):
+            return SimpleNamespace(source="database", api_key="sk-user", base_url="https://x/v1")
+
+        monkeypatch.setattr("app.services.llm_config.ensure_fresh", fake_fresh)
+
+        async def fake_chat(self, message, session_id=None, stream=False):
+            return "ok"
+
+        monkeypatch.setattr("app.api.chat.IntegratedAgentRuntime.chat", fake_chat)
+        monkeypatch.setattr(
+            "app.api.chat.IntegratedAgentRuntime.get_stats", lambda self: {}
+        )
+
+        resp = await async_client.post(
+            f"/api/v1/chat/{test_agent.id}",
+            json={"message": "hello"},
+            headers=auth_headers,
+        )
+        assert resp.status_code != 402

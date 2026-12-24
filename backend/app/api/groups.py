@@ -31,9 +31,7 @@ from ..models.agent import Agent
 from ..models.group import AgentGroup, GroupMessage, MessageReaction, MessageRead
 from ..models.subscription import Subscription
 from ..services import group_files
-from ..services.entitlement import Resource
-from ..services.entitlement import check as check_quota
-from ..services.entitlement import consume as consume_quota
+from ..services.entitlement import check_chat, consume_chat
 from ..services.group_chat import (
     build_chain_prompt,
     build_handoff_prompt,
@@ -858,8 +856,8 @@ async def send_message(
     if not agents:
         raise HTTPException(status_code=400, detail="这个群还没有成员")
 
-    # 群聊一次可能触发多个模型调用，和单聊一样要卡额度
-    await check_quota(db, sub, Resource.MESSAGES)
+    # 群聊一次可能触发多个模型调用，和单聊一样要卡额度；用户用自己的接口不限
+    await check_chat(db, sub, agents[0] if agents else None)
 
     user = await resolve_user(db, user_id)
     asked_by = display_name_of_user(user)
@@ -1425,7 +1423,7 @@ async def send_message(
                     **({"handoff_hops": hop} if hop else {}),
                 },
             )
-            await consume_quota(db, sub, Resource.MESSAGES)
+            await consume_chat(db, sub, current_agent)
             await db.commit()
 
             yield f"data: {json.dumps({'type': 'agent_done', 'id': reply_msg.id, 'agent_id': current_agent.id, 'agent': current_agent.name, 'reply_to': user_msg.id, 'content': content, 'execution_mode': effective_mode, 'files': artifacts, 'handoff_hops': hop}, ensure_ascii=False, default=str)}\n\n"
