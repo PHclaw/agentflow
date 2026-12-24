@@ -745,10 +745,11 @@ export const groups = {
       content: string
     }>,
 
-  messages: (groupId: string, limit = 100, keyword?: string) =>
+  messages: (groupId: string, limit = 100, keyword?: string, beforeId?: number) =>
     api.get(
       `/groups/${groupId}/messages?limit=${limit}` +
-      (keyword?.trim() ? `&keyword=${encodeURIComponent(keyword.trim())}` : '')
+      (keyword?.trim() ? `&keyword=${encodeURIComponent(keyword.trim())}` : '') +
+      (beforeId ? `&before_id=${beforeId}` : '')
     ) as Promise<{ messages: GroupMessageItem[] }>,
 
   /** 编辑消息（仅自己发的、未撤回的用户消息） */

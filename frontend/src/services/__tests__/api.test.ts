@@ -6,12 +6,13 @@
  * 连不上要给出端点，本站登录态过期则不能误报成「上游 Key 无效」。
  * 分支多且都靠字符串判断，改一个正则就可能悄悄改坏，所以逐个锁住。
  */
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 
 type ApiModule = typeof import('../api')
 let ApiError: ApiModule['ApiError']
 let describeModelConfigError: ApiModule['describeModelConfigError']
 let withModelConfigContext: ApiModule['withModelConfigContext']
+let groupsApi: ApiModule['groups']
 
 const CONTEXT = { base_url: 'https://api.example.com/v1', model: 'demo-model' }
 
@@ -29,6 +30,7 @@ beforeAll(async () => {
   ApiError = api.ApiError
   describeModelConfigError = api.describeModelConfigError
   withModelConfigContext = api.withModelConfigContext
+  groupsApi = api.groups
 })
 
 describe('describeModelConfigError', () => {
@@ -108,5 +110,24 @@ describe('withModelConfigContext', () => {
     const msg = withModelConfigContext('连接失败', {})
     expect(msg).toContain('（未填写端点）')
     expect(msg).toContain('（未填写模型）')
+  })
+})
+
+describe('groups.messages', () => {
+  it('支持 before_id 分页参数', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ messages: [] }),
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    try {
+      await groupsApi.messages('g1', 100, undefined, 42)
+      const url = String(fetchMock.mock.calls[0][0])
+      expect(url).toContain('/groups/g1/messages?limit=100')
+      expect(url).toContain('before_id=42')
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

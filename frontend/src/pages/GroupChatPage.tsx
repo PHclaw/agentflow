@@ -469,6 +469,8 @@ export default function GroupChatPage() {
   const [detail, setDetail] = useState<GroupDetail | null>(null)
   const [messages, setMessages] = useState<GroupMessageItem[]>([])
   const [bubbles, setBubbles] = useState<Bubble[]>([])
+  const [hasMoreMessages, setHasMoreMessages] = useState(false)
+  const [loadingOlder, setLoadingOlder] = useState(false)
   const [input, setInput] = useState('')
   const [sending, setSending] = useState(false)
   const [routingHint, setRoutingHint] = useState<string | null>(null)
@@ -557,6 +559,7 @@ export default function GroupChatPage() {
       setDetail(null)
       setMessages([])
       setBubbles([])
+      setHasMoreMessages(false)
       return
     }
     let cancelled = false
@@ -578,6 +581,7 @@ export default function GroupChatPage() {
         setAutoRecruit(gs.auto_recruit !== false)
         setMessages(m.messages || [])
         setBubbles((m.messages || []).map((x) => ({ kind: 'message', data: x })))
+        setHasMoreMessages(!searchText.trim() && (m.messages || []).length >= 100)
         scrollToBottom()
       } catch {
         if (!cancelled) setDetail(null)
@@ -596,11 +600,51 @@ export default function GroupChatPage() {
       const m = await groupsApi.messages(activeId, 100, searchText)
       setMessages(m.messages || [])
       setBubbles((m.messages || []).map((x) => ({ kind: 'message', data: x })))
+      setHasMoreMessages(!searchText.trim() && (m.messages || []).length >= 100)
       scrollToBottom()
     } catch {
       // 刷新失败不覆盖当前界面
     }
   }, [activeId, searchText, scrollToBottom])
+
+  // 加载更早消息：按 before_id 向前翻一页，并把滚动位置保持在当前阅读位置
+  const loadOlderMessages = useCallback(async () => {
+    if (!activeId || loadingOlder || sending || searchText.trim() || !hasMoreMessages) return
+    const oldestId = messages.find((m) => m.id > 0)?.id
+    if (!oldestId) {
+      setHasMoreMessages(false)
+      return
+    }
+    const scroller = scrollRef.current
+    const prevHeight = scroller?.scrollHeight ?? 0
+    const prevTop = scroller?.scrollTop ?? 0
+    setLoadingOlder(true)
+    try {
+      const res = await groupsApi.messages(activeId, 100, undefined, oldestId)
+      const older = res.messages || []
+      const existingIds = new Set(messages.map((m) => m.id))
+      const fresh = older.filter((m) => !existingIds.has(m.id))
+      setHasMoreMessages(older.length >= 100)
+      if (fresh.length) {
+        setMessages((prev) => [...fresh, ...prev])
+        setBubbles((prev) => [
+          ...fresh.map((x) => ({ kind: 'message' as const, data: x })),
+          ...prev,
+        ])
+        // 等 React 完成 DOM 更新后再补偿滚动条位置，避免视图跳到旧消息顶部
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            if (!scroller) return
+            scroller.scrollTop = prevTop + (scroller.scrollHeight - prevHeight)
+          })
+        })
+      }
+    } catch {
+      setRoutingHint('加载更早消息失败，请重试')
+    } finally {
+      setLoadingOlder(false)
+    }
+  }, [activeId, loadingOlder, sending, searchText, hasMoreMessages, messages])
 
   const handleCancel = async () => {
     if (!sending || cancelling) return
@@ -1497,6 +1541,18 @@ export default function GroupChatPage() {
 
             {/* 消息流 */}
             <div ref={scrollRef} className="flex-1 overflow-y-auto px-5 py-4 space-y-3">
+              {hasMoreMessages && !searchText.trim() && (
+                <div className="flex justify-center pb-1">
+                  <button
+                    type="button"
+                    onClick={() => void loadOlderMessages()}
+                    disabled={loadingOlder || sending}
+                    className="rounded-full border border-gray-200 bg-white px-3 py-1 text-[11px] text-gray-500 hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700 disabled:opacity-50"
+                  >
+                    {loadingOlder ? '加载中…' : '加载更早消息'}
+                  </button>
+                </div>
+              )}
               {bubbles.length === 0 && (
                 <div className="text-center py-10">
                   <p className="text-sm text-gray-400">发一条任务试试</p>
