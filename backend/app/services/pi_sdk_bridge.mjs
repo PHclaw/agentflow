@@ -66,17 +66,18 @@ async function main() {
   }
 
   // 动态生成 models.json / auth.json，把用户填的端点与密钥注入 SDK。
-  // SDK 用 models.json 声明 OpenAI 兼容 provider，apiKey 支持环境变量插值，
-  // 这里直接写明文到临时文件，进程退出前删除。
+  // 密钥只经环境变量 AF_PI_API_KEY 传递，models.json 里用 ${AF_PI_API_KEY}
+  // 插值，避免明文密钥落到磁盘；进程退出前删除临时目录。
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "af-pi-sdk-"));
   const modelsPath = path.join(tmpDir, "models.json");
   const authPath = path.join(tmpDir, "auth.json");
+  const apiKey = process.env.AF_PI_API_KEY || modelInfo.apiKey || "";
   const modelsDoc = {
     providers: {
       [provider]: {
         baseUrl: modelInfo.baseUrl || "",
         api: "openai-completions",
-        apiKey: modelInfo.apiKey || "not-needed",
+        apiKey: apiKey ? "${AF_PI_API_KEY}" : "not-needed",
         models: [{ id: modelId }],
       },
     },

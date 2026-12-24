@@ -834,8 +834,16 @@ class PiAgentRunner:
             sdk_cfg = resolve_sdk_config(
                 agent, workspace, message, system_prompt, skill_files
             )
+            env = build_subprocess_env()
             if sdk_cfg is not None:
-                # 自定义模型：走 Pi SDK 桥接，把用户在「模型配置」里的端点与密钥注入
+                # 自定义模型：走 Pi SDK 桥接。API Key 只经环境变量传递，
+                # 不写入磁盘配置文件，避免明文密钥落盘。
+                sdk_cfg = dict(sdk_cfg)
+                model_cfg = dict(sdk_cfg["model"])
+                api_key = model_cfg.pop("apiKey", "")
+                sdk_cfg["model"] = model_cfg
+                if api_key:
+                    env["AF_PI_API_KEY"] = api_key
                 sdk_config_file = workspace / f".agentflow_sdk_{uuid.uuid4().hex}.json"
                 sdk_config_file.write_text(
                     json.dumps(sdk_cfg, ensure_ascii=False), encoding="utf-8"
@@ -860,7 +868,7 @@ class PiAgentRunner:
             deadline = loop.time() + effective_timeout
             thread = threading.Thread(
                 target=spawn_line_reader,
-                args=(cmd, str(workspace), queue, effective_timeout, build_subprocess_env()),
+                args=(cmd, str(workspace), queue, effective_timeout, env),
                 kwargs={"proc_holder": process_holder},
                 daemon=True,
             )
