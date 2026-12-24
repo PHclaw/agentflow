@@ -583,7 +583,7 @@ def resolve_sdk_config(
     message: str,
     system_prompt: str,
     skill_files: Sequence[str],
-) -> dict[str, Any] | None:
+) -> tuple[dict[str, Any], str] | None:
     """决定是否走 Pi SDK 自定义模型路径。
 
     分流规则：Agent 显式指定了自定义模型（``model_config.model`` 非空且不等于
@@ -612,7 +612,8 @@ def resolve_sdk_config(
     if not base_url:
         return None
 
-    return {
+    # 配置对象不含密钥；密钥由调用方单独经环境变量传给子进程
+    config = {
         "cwd": str(workspace),
         "prompt": message,
         "systemPrompt": system_prompt,
@@ -620,10 +621,10 @@ def resolve_sdk_config(
         "model": {
             "provider": "af-custom",
             "baseUrl": base_url,
-            "apiKey": api_key or "not-needed",
             "id": custom_model,
         },
     }
+    return config, api_key
 
 
 def terminate_process(proc: subprocess.Popen | None) -> None:
@@ -831,17 +832,14 @@ class PiAgentRunner:
 
         sdk_config_file: Path | None = None
         try:
-            sdk_cfg = resolve_sdk_config(
+            env = build_subprocess_env()
+            sdk_resolved = resolve_sdk_config(
                 agent, workspace, message, system_prompt, skill_files
             )
-            env = build_subprocess_env()
-            if sdk_cfg is not None:
+            if sdk_resolved is not None:
                 # 自定义模型：走 Pi SDK 桥接。API Key 只经环境变量传递，
                 # 不写入磁盘配置文件，避免明文密钥落盘。
-                sdk_cfg = dict(sdk_cfg)
-                model_cfg = dict(sdk_cfg["model"])
-                api_key = model_cfg.pop("apiKey", "")
-                sdk_cfg["model"] = model_cfg
+                sdk_cfg, api_key = sdk_resolved
                 if api_key:
                     env["AF_PI_API_KEY"] = api_key
                 sdk_config_file = workspace / f".agentflow_sdk_{uuid.uuid4().hex}.json"

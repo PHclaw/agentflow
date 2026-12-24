@@ -799,9 +799,11 @@ class TestSdkRouting:
         monkeypatch.setattr("app.services.llm_config.get_active", lambda: active)
         agent = SimpleNamespace(model_config={"provider": "openai", "model": "deepseek-chat"})
 
-        cfg = resolve_sdk_config(agent, tmp_path, "hi", "sys", [])
-        assert cfg is not None
+        resolved = resolve_sdk_config(agent, tmp_path, "hi", "sys", [])
+        assert resolved is not None
+        cfg, api_key = resolved
         assert cfg["model"]["id"] == "deepseek-chat"
         assert cfg["model"]["baseUrl"] == "https://api.deepseek.com/v1"
-        assert cfg["model"]["apiKey"] == "sk-secret"
+        assert "apiKey" not in cfg["model"]
+        assert api_key == "sk-secret"
         assert cfg["prompt"] == "hi"
