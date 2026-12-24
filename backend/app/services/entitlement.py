@@ -315,3 +315,39 @@ async def release(db: AsyncSession, sub: Subscription, resource: Resource,
         })
     )
     await db.refresh(sub)
+
+
+async def uses_own_api(db: AsyncSession, agent: Agent | None = None) -> bool:
+    """本次聊天是否使用「用户自己的接口」而非平台默认接口。
+
+    判定与 ``LLMService`` 的凭证解析保持一致：
+    - Agent 的 provider 为 openai（默认）时，优先读「模型配置」里的数据库生效配置；
+      若存在生效配置（含 api_key / base_url），即视为用户在用自己的接口；
+    - 若配置来自 .env 回退，或 provider 为 deepseek / anthropic（这两个在
+      ``LLMService`` 里读的是 ``.env`` 的密钥），则属于平台默认接口。
+    """
+    model_config = getattr(agent, "model_config", None) or {}
+    provider = str(model_config.get("provider") or "openai").strip().lower()
+    if provider in ("deepseek", "anthropic"):
+        return False
+
+    from app.services.llm_config import ensure_fresh
+
+    active = await ensure_fresh(db)
+    if active is None or active.source != "database":
+        return False
+    return bool(active.api_key or active.base_url)
+
+
+async def check_chat(db: AsyncSession, sub: Subscription, agent: Agent | None = None) -> None:
+    """聊天额度校验：用户用自己的接口时不限制。"""
+    if await uses_own_api(db, agent):
+        return
+    await check(db, sub, Resource.MESSAGES)
+
+
+async def consume_chat(db: AsyncSession, sub: Subscription, agent: Agent | None = None) -> None:
+    """聊天额度扣减：用户用自己的接口时不扣减。"""
+    if await uses_own_api(db, agent):
+        return
+    await consume(db, sub, Resource.MESSAGES)
