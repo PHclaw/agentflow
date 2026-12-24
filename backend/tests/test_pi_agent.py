@@ -765,3 +765,43 @@ class TestPiApi:
         monkeypatch.setattr(pi_api, "pi_skills_root", lambda: tmp_path)
 
         assert pi_api._list_available_skills() == ["excel"]
+
+
+class TestSdkRouting:
+    """自定义模型走 Pi SDK、默认模型走原 CLI 的分流逻辑。"""
+
+    def test_default_model_uses_cli(self, tmp_path):
+        from types import SimpleNamespace
+        from app.services.pi_agent import resolve_sdk_config
+
+        agent = SimpleNamespace(model_config={"provider": "openai", "model": ""})
+        assert resolve_sdk_config(agent, tmp_path, "hi", "sys", []) is None
+
+    def test_custom_model_without_db_config_falls_back(self, tmp_path, monkeypatch):
+        from types import SimpleNamespace
+        from app.services.pi_agent import resolve_sdk_config
+
+        monkeypatch.setattr(pi_mod, "find_node_executable", lambda: "node")
+        monkeypatch.setattr("app.services.llm_config.get_active", lambda: None)
+        agent = SimpleNamespace(model_config={"provider": "openai", "model": "deepseek-chat"})
+        assert resolve_sdk_config(agent, tmp_path, "hi", "sys", []) is None
+
+    def test_custom_model_builds_sdk_config(self, tmp_path, monkeypatch):
+        from types import SimpleNamespace
+        from app.services.pi_agent import resolve_sdk_config
+
+        monkeypatch.setattr(pi_mod, "find_node_executable", lambda: "node")
+        active = SimpleNamespace(
+            source="database",
+            base_url="https://api.deepseek.com/v1",
+            api_key="sk-secret",
+        )
+        monkeypatch.setattr("app.services.llm_config.get_active", lambda: active)
+        agent = SimpleNamespace(model_config={"provider": "openai", "model": "deepseek-chat"})
+
+        cfg = resolve_sdk_config(agent, tmp_path, "hi", "sys", [])
+        assert cfg is not None
+        assert cfg["model"]["id"] == "deepseek-chat"
+        assert cfg["model"]["baseUrl"] == "https://api.deepseek.com/v1"
+        assert cfg["model"]["apiKey"] == "sk-secret"
+        assert cfg["prompt"] == "hi"
