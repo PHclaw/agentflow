@@ -560,6 +560,73 @@ def spawn_line_reader(
         queue.put(("error", str(exc)))
 
 
+def find_node_executable() -> str | None:
+    """找 node 可执行文件，用于拉起 Pi SDK 桥接脚本。"""
+    node = shutil.which("node")
+    if node:
+        return node
+    for candidate in (
+        r"C:\Program Files\nodejs\node.exe",
+        os.path.expanduser(r"~\AppData\Roaming\npm\node.exe"),
+    ):
+        if Path(candidate).is_file():
+            return candidate
+    return None
+
+
+_BRIDGE_PATH = Path(__file__).with_name("pi_sdk_bridge.mjs")
+
+
+def resolve_sdk_config(
+    agent: Any,
+    workspace: Path,
+    message: str,
+    system_prompt: str,
+    skill_files: Sequence[str],
+) -> tuple[dict[str, Any], str] | None:
+    """决定是否走 Pi SDK 自定义模型路径。
+
+    分流规则：Agent 显式指定了自定义模型（``model_config.model`` 非空且不等于
+    AgentFlow 默认模型）时，用 SDK 把「设置 → 模型配置」里的端点与密钥注入；
+    否则返回 None，沿用原来的 ``pi`` CLI（读 .env 默认配置）。
+    """
+    model_config = getattr(agent, "model_config", None) or {}
+    if not isinstance(model_config, dict):
+        return None
+    custom_model = str(model_config.get("model") or "").strip()
+    if not custom_model or custom_model == settings.PIAGENT_MODEL:
+        return None
+    if not find_node_executable() or not _BRIDGE_PATH.is_file():
+        logger.warning("Pi SDK 桥接不可用，回退到默认 pi CLI")
+        return None
+
+    # 凭证来自「设置 → 模型配置」的当前生效配置（仅数据库配置算数）
+    from app.services.llm_config import get_active
+
+    active = get_active()
+    if active is None or active.source != "database":
+        # 用户指定了模型但没有数据库生效配置，SDK 无从拿到对应端点，回退 CLI
+        return None
+    base_url = (active.base_url or "").strip()
+    api_key = (active.api_key or "").strip()
+    if not base_url:
+        return None
+
+    # 配置对象不含密钥；密钥由调用方单独经环境变量传给子进程
+    config = {
+        "cwd": str(workspace),
+        "prompt": message,
+        "systemPrompt": system_prompt,
+        "skills": [str(p) for p in skill_files],
+        "model": {
+            "provider": "af-custom",
+            "baseUrl": base_url,
+            "id": custom_model,
+        },
+    }
+    return config, api_key
+
+
 def terminate_process(proc: subprocess.Popen | None) -> None:
     """终止仍在运行的 PiAgent 子进程；已退出的进程不重复处理。"""
     if proc is None or proc.poll() is not None:
@@ -763,22 +830,43 @@ class PiAgentRunner:
         process_holder: dict[str, subprocess.Popen] = {}
         failed = False
 
+        sdk_config_file: Path | None = None
         try:
-            args = self.build_command(
-                prompt_file=str(prompt_file),
-                skill_files=skill_files,
-                system_prompt=system_prompt,
-                session_id=session_id,
+            env = build_subprocess_env()
+            sdk_resolved = resolve_sdk_config(
+                agent, workspace, message, system_prompt, skill_files
             )
-            cmd = wrap_cmd_for_windows(exe, args)
-            logger.info("PiAgent 启动 agent=%s skills=%d workspace=%s", agent_id, len(skill_files), workspace)
+            if sdk_resolved is not None:
+                # 自定义模型：走 Pi SDK 桥接。API Key 只经环境变量传递，
+                # 不写入磁盘配置文件，避免明文密钥落盘。
+                sdk_cfg, api_key = sdk_resolved
+                if api_key:
+                    env["AF_PI_API_KEY"] = api_key
+                sdk_config_file = workspace / f".agentflow_sdk_{uuid.uuid4().hex}.json"
+                sdk_config_file.write_text(
+                    json.dumps(sdk_cfg, ensure_ascii=False), encoding="utf-8"
+                )
+                cmd = [find_node_executable(), str(_BRIDGE_PATH), str(sdk_config_file)]
+                logger.info(
+                    "PiAgent(SDK) 启动 agent=%s model=%s skills=%d workspace=%s",
+                    agent_id, sdk_cfg["model"]["id"], len(skill_files), workspace,
+                )
+            else:
+                args = self.build_command(
+                    prompt_file=str(prompt_file),
+                    skill_files=skill_files,
+                    system_prompt=system_prompt,
+                    session_id=session_id,
+                )
+                cmd = wrap_cmd_for_windows(exe, args)
+                logger.info("PiAgent 启动 agent=%s skills=%d workspace=%s", agent_id, len(skill_files), workspace)
 
             queue: Queue = Queue()
             loop = asyncio.get_running_loop()
             deadline = loop.time() + effective_timeout
             thread = threading.Thread(
                 target=spawn_line_reader,
-                args=(cmd, str(workspace), queue, effective_timeout, build_subprocess_env()),
+                args=(cmd, str(workspace), queue, effective_timeout, env),
                 kwargs={"proc_holder": process_holder},
                 daemon=True,
             )
@@ -852,6 +940,12 @@ class PiAgentRunner:
                 prompt_file.unlink(missing_ok=True)
             except OSError:  # pragma: no cover - 清理失败不影响结果
                 pass
+            # SDK 配置含明文 API Key，用完立即删除
+            if sdk_config_file is not None:
+                try:
+                    sdk_config_file.unlink(missing_ok=True)
+                except OSError:  # pragma: no cover
+                    pass
 
     async def run(
         self,
