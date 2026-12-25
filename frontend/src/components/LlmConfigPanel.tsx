@@ -10,6 +10,9 @@ import {
   XCircle,
   AlertCircle,
   Power,
+  Sparkles,
+  Network,
+  Server,
 } from 'lucide-react'
 import {
   describeModelConfigError,
@@ -47,6 +50,41 @@ const EMPTY_FORM: FormState = {
   temperature: 0.7,
   max_tokens: 2048,
   is_default: false,
+}
+
+/** 厂商卡片的展示信息：logo 用本地 SVG（避免外链失效），没有官方 logo 的用 lucide 图标。 */
+const PROVIDER_CARD_INFO: Record<
+  string,
+  { tag: string; desc: string; logo?: string; color: string }
+> = {
+  openai: { tag: '海外', desc: 'GPT-4o / o 系列', logo: '/provider-logos/openai.svg', color: '#10a37f' },
+  deepseek: { tag: '国产', desc: 'DeepSeek-V3 / R1', logo: '/provider-logos/deepseek.svg', color: '#4d6bfe' },
+  ollama: { tag: '本地', desc: '本机推理，无需密钥', logo: '/provider-logos/ollama.svg', color: '#475569' },
+  'opendesign-go': { tag: '专用', desc: 'OpenDesign Go 端点', color: '#6366f1' },
+  'openai-compatible': { tag: '自定义', desc: 'vLLM / 百炼 / 自建网关', color: '#0ea5e9' },
+  chatzoc: { tag: '内网', desc: '内网兼容网关', color: '#64748b' },
+}
+
+function ProviderLogo({ value }: { value: string }) {
+  const info = PROVIDER_CARD_INFO[value]
+  const color = info?.color || '#6366f1'
+  // 本地 SVG 是 currentColor 单色图标：用 mask 上色，深色模式也能看清
+  if (info?.logo) {
+    return (
+      <span
+        className="inline-block w-6 h-6 shrink-0"
+        style={{
+          backgroundColor: color,
+          WebkitMask: `url(${info.logo}) center / contain no-repeat`,
+          mask: `url(${info.logo}) center / contain no-repeat`,
+        }}
+        aria-hidden
+      />
+    )
+  }
+  if (value === 'opendesign-go') return <Sparkles className="w-5 h-5 shrink-0" style={{ color }} />
+  if (value === 'chatzoc') return <Server className="w-5 h-5 shrink-0" style={{ color }} />
+  return <Network className="w-5 h-5 shrink-0" style={{ color }} />
 }
 
 export default function LlmConfigPanel() {
@@ -107,7 +145,11 @@ export default function LlmConfigPanel() {
   const openCreate = () => {
     setEditing(null)
     const preset = providerMap['openai']
-    setForm({ ...EMPTY_FORM, base_url: preset?.base_url || '' })
+    setForm({
+      ...EMPTY_FORM,
+      base_url: preset?.base_url || '',
+      model: preset?.models[0]?.name || EMPTY_FORM.model,
+    })
     setFormError('')
     setTestResult(null)
     setShowForm(true)
@@ -138,13 +180,18 @@ export default function LlmConfigPanel() {
       const isPresetDefault = Object.values(providerMap).some((p) => p.base_url && p.base_url === prev.base_url)
       const nextBase = !prev.base_url || isPresetDefault ? preset?.base_url || '' : prev.base_url
       const modelInPreset = preset?.models.some((m) => m.name === prev.model)
+      // 新增时如果用户还没填别名，顺手给一个「厂商名」默认别名，省一步
+      const prevAutoAlias = Object.values(providerMap).some((p) => p.label === prev.alias)
+      const nextAlias = !editing && (!prev.alias || prevAutoAlias) ? preset?.label || prev.alias : prev.alias
       return {
         ...prev,
         provider: value,
+        alias: nextAlias,
         base_url: nextBase,
         model: modelInPreset ? prev.model : preset?.models[0]?.name || prev.model,
       }
     })
+    setTestResult(null)
   }
 
   const buildPayload = (): LlmConfigPayload => {
@@ -458,6 +505,50 @@ export default function LlmConfigPanel() {
             </div>
           )}
 
+          {/* 厂商卡片：选类型后自动带出端点与默认模型，API Key 由用户自己填 */}
+          <div>
+            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
+              选择厂商
+            </label>
+            <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5">
+              {providers.map((p) => {
+                const selected = form.provider === p.value
+                const info = PROVIDER_CARD_INFO[p.value]
+                return (
+                  <button
+                    key={p.value}
+                    type="button"
+                    onClick={() => handleProviderChange(p.value)}
+                    className={`relative text-left rounded-xl border p-3 transition-colors ${
+                      selected
+                        ? 'border-brand-500 bg-brand-50/70 dark:bg-brand-900/20 ring-1 ring-brand-500'
+                        : 'border-slate-200 dark:border-slate-600 hover:border-brand-300 dark:hover:border-brand-600'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 mb-1.5">
+                      <ProviderLogo value={p.value} />
+                      <span className="text-sm font-medium text-slate-900 dark:text-white truncate flex-1">
+                        {p.label}
+                      </span>
+                      {info?.tag && (
+                        <span className="shrink-0 rounded-full bg-slate-100 dark:bg-slate-700 px-1.5 py-0.5 text-[10px] text-slate-500 dark:text-slate-300">
+                          {info.tag}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-slate-400 truncate">
+                      {info?.desc || p.hint}
+                    </p>
+                    <p className="text-[10px] text-slate-400 mt-1 truncate font-mono">
+                      {p.requires_key ? '需填 API Key' : '无需密钥'}
+                    </p>
+                  </button>
+                )
+              })}
+            </div>
+            {preset?.hint && <p className="text-xs text-slate-400 mt-2">{preset.hint}</p>}
+          </div>
+
           <Input
             label="别名"
             placeholder="例如：生产环境-OpenAI"
@@ -467,24 +558,6 @@ export default function LlmConfigPanel() {
           />
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">
-                服务商
-              </label>
-              <select
-                value={form.provider}
-                onChange={(e) => handleProviderChange(e.target.value)}
-                className="w-full px-3 py-2.5 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-sm text-slate-900 dark:text-white"
-              >
-                {providers.map((p) => (
-                  <option key={p.value} value={p.value}>
-                    {p.label}
-                  </option>
-                ))}
-              </select>
-              {preset?.hint && <p className="text-xs text-slate-400 mt-1">{preset.hint}</p>}
-            </div>
-
             <Input
               label="模型"
               placeholder="gpt-4o-mini"
