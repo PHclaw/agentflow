@@ -89,3 +89,20 @@ export async function copyToClipboard(text: string): Promise<boolean> {
     return false
   }
 }
+
+/** PiAgent 流式正文累积上限，防止超长任务把 DOM 撑爆 */
+export const MAX_PI_STREAM_TEXT = 20000
+
+/** 追加一段 PiAgent text 事件正文，超过上限时截断 */
+export function appendPiStreamText(current: string, chunk: string, limit = MAX_PI_STREAM_TEXT): string {
+  return (current + chunk).slice(0, limit)
+}
+
+/** 解析最终正文：以 agent_done.content 为准，缺省才回退到流式正文或进度日志 */
+export function resolvePiFinalText(
+  doneContent: string | undefined,
+  streamText: string | undefined,
+  progressText: string | undefined,
+): string {
+  return doneContent || streamText || progressText || ''
+}
