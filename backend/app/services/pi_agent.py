@@ -541,21 +541,20 @@ def spawn_line_reader(
         proc = subprocess.Popen(
             list(cmd),
             stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,  # 只解析 stdout，避免无人读取的 stderr 管道写满后阻塞
             cwd=workspace,
             env=env,
             creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
         )
         if proc_holder is not None:
             proc_holder["proc"] = proc
-        try:
+        with proc.stdout:
             for raw in proc.stdout:
                 text = raw.decode("utf-8", errors="replace").strip()
                 if text:
                     queue.put(("line", text))
-            proc.wait(timeout=timeout)
-        finally:
-            queue.put(("done", proc.returncode))
+        returncode = proc.wait(timeout=timeout)
+        queue.put(("done", returncode))
     except Exception as exc:  # noqa: BLE001 - 需要把失败原因回传给调用方
         queue.put(("error", str(exc)))
 
@@ -888,6 +887,9 @@ class PiAgentRunner:
 
                 kind = item[0]
                 if kind == "done":
+                    if item[1] != 0:
+                        yield {"type": "error", "content": f"PiAgent 执行失败（退出码 {item[1]}）"}
+                        failed = True
                     break
                 if kind == "error":
                     yield {"type": "error", "content": f"执行错误：{item[1]}"}

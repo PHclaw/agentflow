@@ -12,6 +12,7 @@
 import asyncio
 import json
 import subprocess
+import sys
 import threading
 from pathlib import Path
 
@@ -619,6 +620,44 @@ class TestRunnerStream:
             "type": "error",
             "content": "本机未找到 pi，请先安装：npm install -g @earendil-works/pi-coding-agent",
         }]
+
+    async def test_wait_error_is_not_preceded_by_done(self, workspace, monkeypatch):
+        from io import BytesIO
+
+        class BrokenProcess:
+            stdout = BytesIO()
+            returncode = None
+
+            def wait(self, timeout):
+                raise OSError("wait failed")
+
+            def poll(self):
+                return 0
+
+        monkeypatch.setattr(pi_mod.subprocess, "Popen", lambda *args, **kwargs: BrokenProcess())
+        result = await PiAgentRunner(timeout=5).run(message="x", agent_id="wait")
+
+        assert [event["type"] for event in result["events"]] == ["error"]
+        assert "wait failed" in result["error"]
+
+    async def test_nonzero_exit_rejects_partial_output(self, workspace, monkeypatch):
+        monkeypatch.setattr(pi_mod, "wrap_cmd_for_windows", lambda *_: [
+            sys.executable, "-c", "print('partial'); raise SystemExit(3)",
+        ])
+        result = await PiAgentRunner(timeout=5).run(message="x", agent_id="failed")
+
+        assert not result["success"]
+        assert "退出码 3" in result["error"]
+        assert not any(e["type"] == "done" for e in result["events"])
+
+    async def test_large_stderr_does_not_block_stdout(self, workspace, monkeypatch):
+        monkeypatch.setattr(pi_mod, "wrap_cmd_for_windows", lambda *_: [
+            sys.executable, "-c", "import sys; sys.stderr.write('x' * 2000000); print('ok')",
+        ])
+        result = await PiAgentRunner(timeout=5).run(message="x", agent_id="stderr")
+
+        assert result["success"]
+        assert result["content"] == "ok"
 
     async def test_prompt_file_is_removed_after_run(self, workspace, fake_reader):
         captured = fake_reader([])
