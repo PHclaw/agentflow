@@ -11,6 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Markdown } from '../components/ui/Markdown'
 import { ConfirmModal } from '../components/ui/Modal'
 import { downloadBlob } from '../lib/download'
+import { appendPiStreamText, resolvePiFinalText } from '../lib/utils'
 import {
   agents as agentsApi,
   api,
@@ -36,8 +37,17 @@ type ConfirmAction = {
 
 type Bubble =
   | { kind: 'message'; data: GroupMessageItem }
-  | { kind: 'pending'; agentName: string; text: string; replyToName: string }
+  | {
+      kind: 'pending'
+      agentName: string
+      /** 最近几条执行进度日志（思考 / 工具 / 阶段） */
+      text: string
+      /** PiAgent text 事件实时累积的正文，agent_done 到达后由最终完整文本取代 */
+      streamText?: string
+      replyToName: string
+    }
   | { kind: 'routing' }
+
 
 const ROUTE_MODE_LABEL: Record<string, string> = {
   auto: '自动指派',
@@ -1064,7 +1074,7 @@ export default function GroupChatPage() {
 
     const ctrl = new AbortController()
     abortRef.current = ctrl
-    let pendingAgent: { name: string; text: string } | null = null
+    let pendingAgent: { name: string; text: string; streamText: string } | null = null
 
     try {
       for await (const evt of groupsApi.stream(
@@ -1201,22 +1211,45 @@ export default function GroupChatPage() {
         }
 
         if (evt.type === 'agent_start' || (executionMode === 'pi' && !pendingAgent)) {
-          pendingAgent = { name: (evt as any).agent || '智能体', text: '' }
+          pendingAgent = { name: (evt as any).agent || '智能体', text: '', streamText: '' }
           setBubbles((prev) => [
             ...prev,
-            { kind: 'pending', agentName: pendingAgent!.name, text: '', replyToName: '你' },
+            { kind: 'pending', agentName: pendingAgent!.name, text: '', streamText: '', replyToName: '你' },
           ])
           scrollToBottom()
           if (evt.type === 'agent_start') continue
         }
 
-        // PiAgent 事件：把执行进度写进「正在输入」气泡，
-        // 否则它整段只显示三个字，用户以为卡死了。
-        if (evt.type === 'thinking' || evt.type === 'tool_call' || evt.type === 'log' || evt.type === 'text') {
+        // PiAgent text 事件：正文实时累积到 pending 气泡，长任务期间用户能
+        // 看到模型正在写什么；顶部进度条阶段照常更新，最终以 agent_done.content 为准。
+        if (evt.type === 'text') {
+          const chunk = String((evt as any).content || (evt as any).text || '')
+          setTaskStage('生成回复')
+          setRoutingHint('生成回复…')
+          if (pendingAgent && chunk) {
+            const nextStream = appendPiStreamText(pendingAgent.streamText, chunk)
+            pendingAgent.streamText = nextStream
+            setBubbles((prev) => {
+              const next = [...prev]
+              for (let i = next.length - 1; i >= 0; i--) {
+                if (next[i].kind === 'pending') {
+                  next[i] = { ...(next[i] as Extract<Bubble, { kind: 'pending' }>), streamText: nextStream }
+                  break
+                }
+              }
+              return next
+            })
+            scrollToBottom()
+          }
+          continue
+        }
+
+        // 其它 PiAgent 执行进度（思考 / 工具 / 阶段）：写进「正在输入」气泡的
+        // 日志行，否则它整段只显示三个字，用户以为卡死了。
+        if (evt.type === 'thinking' || evt.type === 'tool_call' || evt.type === 'log') {
           const label =
             evt.type === 'thinking' ? '思考中'
               : evt.type === 'tool_call' ? '调用工具'
-              : evt.type === 'text' ? '生成回复'
               : '执行'
           const detail = String((evt as any).content || (evt as any).text || '').slice(0, 60)
           const line = detail ? `${label}：${detail}` : `${label}…`
@@ -1243,10 +1276,10 @@ export default function GroupChatPage() {
         if (evt.type === 'agent_chunk') {
           const chunk = evt.text || ''
           if (!pendingAgent) {
-            pendingAgent = { name: evt.agent || '智能体', text: '' }
+            pendingAgent = { name: evt.agent || '智能体', text: '', streamText: '' }
             setBubbles((prev) => [
               ...prev,
-              { kind: 'pending', agentName: pendingAgent!.name, text: '', replyToName: '你' },
+              { kind: 'pending', agentName: pendingAgent!.name, text: '', streamText: '', replyToName: '你' },
             ])
           }
           pendingAgent.text += chunk
@@ -1270,7 +1303,11 @@ export default function GroupChatPage() {
           // 必须先把文本抓到局部变量：setBubbles 的 updater 是延后执行的，
           // 而下面马上会把 pendingAgent 置空，直接闭包引用会拿到 null，
           // 表现为「智能体气泡是空的」（内容其实已经正常落库）。
-          const finalText = (evt as any).content || pendingAgent?.text || ''
+          const finalText = resolvePiFinalText(
+            (evt as any).content,
+            pendingAgent?.streamText,
+            pendingAgent?.text,
+          )
           const finalName = (evt as any).agent || pendingAgent?.name || '智能体'
           setBubbles((prev) => {
             const next = prev.filter((b) => b.kind !== 'pending')
@@ -1604,7 +1641,16 @@ export default function GroupChatPage() {
                           </span>
                         </div>
                         <div className="rounded-xl rounded-tl-sm bg-gray-50 border border-gray-100 px-3.5 py-2.5 text-sm text-gray-800 whitespace-pre-wrap">
-                          {b.text || <span className="text-gray-300">正在输入…</span>}
+                          {b.streamText ? (
+                            <>
+                              {b.streamText}
+                              <span className="ml-0.5 inline-block h-3.5 w-1.5 animate-pulse bg-brand-400 align-middle" />
+                            </>
+                          ) : b.text ? (
+                            <span className="text-xs text-gray-400">{b.text}</span>
+                          ) : (
+                            <span className="text-gray-300">正在输入…</span>
+                          )}
                         </div>
                       </div>
                     </div>
