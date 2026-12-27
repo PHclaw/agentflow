@@ -17,10 +17,13 @@ from __future__ import annotations
 
 import re
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 from urllib.parse import quote_plus
 
 from sqlalchemy import text
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import ArgumentError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from app.core.config import settings
@@ -44,15 +47,50 @@ class ConnectorError(Exception):
 # 连接串与引擎
 # ---------------------------------------------------------------------------
 
+def _app_sqlite_path() -> Path | None:
+    """Resolve the platform's own SQLite database path, if configured."""
+    try:
+        url = make_url(settings.DATABASE_URL)
+    except ArgumentError:
+        return None
+    if not url.drivername.startswith("sqlite") or not url.database:
+        return None
+    if url.database == ":memory:" or url.database.startswith("file:"):
+        return None
+    return Path(url.database).expanduser().resolve()
+
+
+def _validate_sqlite_path(raw_path: str) -> str:
+    """Reject local SQLite connectors unless explicitly enabled and non-platform."""
+    if not settings.ALLOW_SQLITE_CONNECTORS:
+        raise ConnectorError("SQLite 连接器默认禁用，如需启用请设置 ALLOW_SQLITE_CONNECTORS=true")
+    if not raw_path or raw_path == ":memory:" or raw_path.startswith("file:"):
+        raise ConnectorError("不支持的 SQLite 数据库路径")
+    target = Path(raw_path).expanduser().resolve()
+    app_db = _app_sqlite_path()
+    if app_db is not None and target == app_db:
+        raise ConnectorError("禁止连接平台自身数据库")
+    return str(target)
+
+
 def build_url(cfg: ERPConnectorConfig) -> str:
     """据配置拼出 SQLAlchemy 异步连接串。"""
     if cfg.dsn_override:
+        try:
+            parsed = make_url(cfg.dsn_override)
+        except ArgumentError as exc:
+            raise ConnectorError(f"非法 dsn_override：{exc}") from exc
+        if parsed.drivername.startswith("sqlite"):
+            safe_path = _validate_sqlite_path(parsed.database or "")
+            return parsed.set(database=safe_path).render_as_string(hide_password=False)
+        if parsed.drivername != "postgresql+asyncpg":
+            raise ConnectorError(f"dsn_override 仅支持 postgresql+asyncpg：{parsed.drivername}")
         return cfg.dsn_override
 
     db_type = (cfg.db_type or "").lower()
     if db_type == "sqlite":
-        # 只读场景仍用文件库；database 为文件路径
-        return f"sqlite+aiosqlite:///{cfg.database}"
+        safe_path = _validate_sqlite_path(cfg.database or "")
+        return f"sqlite+aiosqlite:///{safe_path}"
     if db_type == "postgresql":
         password = decrypt_text(cfg.password_enc) if cfg.password_enc else ""
         host = cfg.host or "localhost"
@@ -63,10 +101,10 @@ def build_url(cfg: ERPConnectorConfig) -> str:
     raise ConnectorError(f"暂不支持的数据库类型：{db_type}（可选 postgresql / sqlite）")
 
 
-def _connect_args(cfg: ERPConnectorConfig) -> dict[str, Any]:
-    db_type = (cfg.db_type or "").lower()
+def _connect_args(cfg: ERPConnectorConfig, url: str) -> dict[str, Any]:
+    driver = make_url(url).drivername.lower()
     timeout = max(1, int(cfg.connect_timeout or settings.CONNECTOR_TIMEOUT_SECONDS))
-    if db_type == "postgresql":
+    if driver.startswith("postgresql"):
         # 连接层强制只读事务；即便代码有疏漏也无法写库
         return {
             "timeout": timeout,
@@ -84,9 +122,10 @@ class _EngineCache:
         key = f"{cfg.id}@{stamp}"
         engine = self._engines.get(key)
         if engine is None:
+            url = build_url(cfg)
             engine = create_async_engine(
-                build_url(cfg),
-                connect_args=_connect_args(cfg),
+                url,
+                connect_args=_connect_args(cfg, url),
                 pool_pre_ping=True,
                 future=True,
             )

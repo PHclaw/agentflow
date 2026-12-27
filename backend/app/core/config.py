@@ -101,6 +101,8 @@ class Settings(BaseSettings):
     
     # 外部只读数据源（ERP）连接器：供工作流 erp_read 工具节点调用
     EXTERNAL_CONNECTORS_ENABLED: bool = True
+    # 出于安全考虑默认禁用本地 SQLite 连接器，防止读取平台自身数据库或任意文件
+    ALLOW_SQLITE_CONNECTORS: bool = False
     # 单次读取的默认 / 最大行数（连接器配置再小也只到这两个为止）
     CONNECTOR_DEFAULT_ROW_LIMIT: int = 200
     CONNECTOR_MAX_ROW_LIMIT: int = 2000
