@@ -1103,6 +1103,7 @@ async def send_message(
                     except Exception as exc:  # noqa: BLE001 - 复制失败不该中断对话
                         logger.warning("copy group files to workspace failed: %s", exc)
 
+                err = None
                 try:
                     # 新成员用专门的交接话术：它不知道自己是「被临时招来的」，
                     # 也不知道前面发生了什么，不说清楚就会像普通成员那样回答。
@@ -1136,6 +1137,9 @@ async def send_message(
                             session_id=None,
                         ):
                             etype = ev.get("type")
+                            if etype == "error":
+                                err = ev.get("content") or "PiAgent 执行失败"
+                                break
                             if etype == "done":
                                 raw = ev.get("content") or ""
                                 artifacts = ev.get("files") or []
@@ -1148,13 +1152,15 @@ async def send_message(
                         raw = await runtime.chat(prompt_text)
                 except Exception as exc:  # noqa: BLE001 - 单个 agent 失败不该中断群聊
                     err = humanize_llm_error(exc) or str(exc)
+
+                if err is not None:
                     fail_text = f"{current_agent.name} 执行失败：{err}"
                     await save_message(
                         db, group.id, "system", fail_text,
                         meta={"reply_to": user_msg.id, "error": True},
                     )
                     await db.commit()
-                    yield f"data: {json.dumps({'type': 'error', 'agent': current_agent.name, 'content': fail_text}, ensure_ascii=False)}\n\n"
+                    yield f"data: {json.dumps({'type': 'error', 'agent_id': current_agent.id, 'agent': current_agent.name, 'content': fail_text}, ensure_ascii=False)}\n\n"
                     yield f"data: {json.dumps({'type': 'done'}, ensure_ascii=False)}\n\n"
                     return
 

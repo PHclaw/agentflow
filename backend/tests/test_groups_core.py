@@ -236,6 +236,40 @@ async def test_group_sse_flow_and_message_history(core_client, core_db, monkeypa
     assert messages[-1]["content"] == chunks
 
 
+async def test_group_pi_error_does_not_save_or_charge_reply(core_client, core_db, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    user1, _ = await seed_two_users(core_db)
+    headers = auth_headers(user1)
+    created = await create_group(core_client, headers, "工作模式测试群", ["agent-u1-a"])
+    url = f"{GROUPS_URL}/{created.json()['id']}/messages"
+
+    async def failed_stream(**kwargs):
+        yield {"type": "text", "content": "未完成"}
+        yield {"type": "error", "content": "PiAgent 执行超时（60s）"}
+
+    consume = AsyncMock()
+    monkeypatch.setattr(groups_api, "consume_chat", consume)
+    monkeypatch.setattr("app.services.pi_agent.pi_agent_runner.stream", failed_stream)
+    response = await core_client.post(
+        url, headers=headers,
+        json={"content": "整理资料", "agent_id": "agent-u1-a", "execution_mode": "pi"},
+    )
+    assert response.status_code == 200
+    events = parse_sse(response.text)
+    assert [event["type"] for event in events if event["type"] in {"text", "error", "agent_done", "done"}] == [
+        "text", "error", "done",
+    ]
+    assert "超时" in events[-2]["content"]
+    assert events[-2]["agent_id"] == "agent-u1-a"
+    consume.assert_not_awaited()
+
+    history = await core_client.get(url, headers=headers)
+    messages = history.json()["messages"]
+    assert [m["sender_type"] for m in messages] == ["user", "system", "system"]
+    assert messages[-1]["content"] == events[-2]["content"]
+
+
 async def test_group_file_upload_download_and_cross_group_isolation(
     core_client, core_db, monkeypatch, tmp_path
 ):
