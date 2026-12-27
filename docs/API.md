@@ -219,15 +219,198 @@ Authorization: Bearer <token>
 
 ---
 
-### 群聊已读回执
+### 智能体群聊
 
-#### POST /groups/{group_id}/messages/{message_id}/read
+所有群聊接口需要 `Authorization: Bearer <token>`，且仅允许访问**群创建者本人**的群（否则 404）。
 
-群主可将单条消息标为已读。首次和重复请求均返回 HTTP 200 及 `{"ok": true}`，并保留首次已读时间。
+#### 群管理
 
-#### POST /groups/{group_id}/read-all
+| 方法 | 路径 | 说明 |
+|:--|:--|:--|
+| GET | `/groups` | 当前用户的群列表 |
+| POST | `/groups` | 创建群 |
+| GET | `/groups/{group_id}` | 群详情（含成员与设置） |
+| PATCH | `/groups/{group_id}` | 更新群名 / 成员 / 路由模式 / 设置 |
+| DELETE | `/groups/{group_id}` | 删除群 |
+| DELETE | `/groups/{group_id}/members/{agent_id}` | 移出成员 |
 
-群主可将当前群消息全部标为已读。返回 HTTP 200 及 `{"ok": true, "count": 3}`，其中 `count` 是群消息总数，包含已读消息。空群的 `count` 为 `0`。
+`POST /groups` 请求体：
+
+```json
+{
+  "name": "内容小组",
+  "description": "协作示例",
+  "agent_ids": ["agent-uuid-1", "agent-uuid-2"],
+  "route_mode": "auto",
+  "settings": {"collaboration_mode": "chain", "max_speakers": 3, "auto_recruit": true}
+}
+```
+
+`route_mode` 取值：`auto`（自动指派）/ `manual`（手动 @ 指定）/ `off`（全员回复）。
+
+#### 消息
+
+#### GET /groups/{group_id}/messages
+
+拉取群历史，按消息 id 升序返回。
+
+| 查询参数 | 类型 | 默认 | 说明 |
+|:--|:--|:--|:--|
+| `limit` | int | 100 | 单页条数，上限 200 |
+| `before_id` | int | — | 分页游标：只返回 id 小于该值的消息（加载更早消息） |
+| `keyword` | str | — | 按内容关键词过滤 |
+
+**Response:**
+```json
+{
+  "messages": [
+    {
+      "id": 42,
+      "sender_type": "agent",
+      "sender_id": "agent-uuid",
+      "sender_name": "市场分析专员",
+      "content": "……",
+      "meta": {"files": [{"name": "成片.mp4", "path": "clip.mp4", "url": "/api/v1/pi/{agent_id}/files/clip.mp4"}]},
+      "created_at": "2026-12-26T10:00:00Z"
+    }
+  ]
+}
+```
+
+#### POST /groups/{group_id}/messages（SSE）
+
+发送消息并以 `text/event-stream` 逐条下发事件。
+
+**Request:**
+```json
+{
+  "content": "给智能客服产品做一套上线方案",
+  "agent_id": null,
+  "reply_to": null,
+  "execution_mode": "llm",
+  "file_names": [],
+  "mention_all": false
+}
+```
+
+- `agent_id`：指定由谁回复；留空走路由。
+- `reply_to`：引用（飞书式）的本群消息 id。
+- `execution_mode`：`llm`（纯大模型，快）/ `pi`（PiAgent，可读写工作区、生成真实文件）。
+- `file_names`：随消息交付给接手成员的群文件 `stored_name` 列表。
+- `mention_all`：@ 全体标记，不触发所有人分别回复。
+
+**SSE 事件**（每行 `data: <json>`）：
+
+| `type` | 说明 |
+|:--|:--|
+| `routing` | 开始判断由谁接手 |
+| `route_decision` | 路由结果与理由 |
+| `mode_switch` | 路由模式切换提示 |
+| `agent_start` | 某成员开始执行（含 `agent_id` / `agent`） |
+| `agent_chunk` | LLM 模式流式文本片段（`text`） |
+| `thinking` | PiAgent 思考片段（`content`） |
+| `tool_call` | PiAgent 工具调用（`content`） |
+| `log` | 执行阶段日志（`content`） |
+| `text` | PiAgent 实时正文片段（`content`），前端累积到气泡 |
+| `agent_done` | 某成员完成（`content` 为最终完整文本，`files` 为产物列表） |
+| `handoff` | 协作接力 / 自动补人提示 |
+| `system_message` | 系统消息（如路由说明、取消提示） |
+| `error` | 执行失败（`content` 为失败原因） |
+| `done` | 本轮结束 |
+
+前端消费示例：
+
+```js
+const res = await fetch(`/api/v1/groups/${groupId}/messages`, {
+  method: 'POST',
+  headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
+  body: JSON.stringify({ content: '整理资料' }),
+})
+const reader = res.body.getReader()
+const decoder = new TextDecoder()
+let buf = ''
+while (true) {
+  const { value, done } = await reader.read()
+  if (done) break
+  buf += decoder.decode(value, { stream: true })
+  let idx
+  while ((idx = buf.indexOf('\n\n')) !== -1) {
+    const frame = buf.slice(0, idx)
+    buf = buf.slice(idx + 2)
+    for (const line of frame.split('\n')) {
+      if (!line.startsWith('data:')) continue
+      const evt = JSON.parse(line.slice(5).trim())
+      if (evt.type === 'text') appendBubbleText(evt.content)
+      if (evt.type === 'agent_done') finalizeBubble(evt.content, evt.files)
+    }
+  }
+}
+```
+
+#### POST /groups/{group_id}/cancel
+
+客户端点「取消」时先调用本接口落一条「已取消」系统消息，再 abort SSE；SSE 断开会由 PiAgent 运行时的 `finally` 终止子进程。
+
+**Request:**
+```json
+{"reply_to": 42}
+```
+
+**Response:**
+```json
+{"ok": true, "id": 99, "content": "体验用户 已取消本次执行"}
+```
+
+#### 消息编辑 / 删除 / 表情 / 已读
+
+| 方法 | 路径 | 说明 |
+|:--|:--|:--|
+| PATCH | `/groups/{group_id}/messages/{message_id}` | 编辑消息（`{"content": "..."}`，1–8000 字） |
+| DELETE | `/groups/{group_id}/messages/{message_id}` | 撤回消息 |
+| POST | `/groups/{group_id}/messages/{message_id}/reactions` | 表情回应（`{"emoji": "👍"}`） |
+| POST | `/groups/{group_id}/messages/{message_id}/read` | 单条已读，返回 `{"ok": true}`，保留首次已读时间 |
+| POST | `/groups/{group_id}/read-all` | 全部已读，返回 `{"ok": true, "count": N}`（`count` 为群消息总数） |
+| GET | `/groups/{group_id}/unread` | 未读信息 |
+
+#### 群文件
+
+| 方法 | 路径 | 说明 |
+|:--|:--|:--|
+| POST | `/groups/{group_id}/files` | 上传文件（`multipart/form-data`，字段 `file`） |
+| GET | `/groups/{group_id}/files/{stored_name}` | 下载群文件 |
+
+---
+
+### PiAgent 工作模式
+
+需先在 `backend/.env` 设置 `PIAGENT_ENABLED=true`（默认关闭，未启用时返回 503）。
+
+| 方法 | 路径 | 说明 |
+|:--|:--|:--|
+| GET | `/pi/status` | 引擎状态（是否可用、技能列表等） |
+| POST | `/pi/{agent_id}/run` | 非流式执行，返回最终文本与产物列表 |
+| POST | `/pi/{agent_id}/stream` | 流式执行（SSE：`log` / `thinking` / `text` / `tool_call` / `done` / `error`） |
+| GET | `/pi/{agent_id}/workspace` | 查看工作区文件 |
+| GET | `/pi/{agent_id}/files/{file_path}` | 下载工作区产物 |
+
+`POST /pi/{agent_id}/run` 与 `/stream` 请求体：
+
+```json
+{
+  "message": "生成一份产品 PPT",
+  "session_id": null,
+  "new_session": false,
+  "skills": ["ppt"],
+  "timeout": 180
+}
+```
+
+- `session_id`：复用已有会话；不传则取该 Agent 最近一次会话。
+- `new_session`：为 true 强制新建会话。
+- `skills`：指定使用的技能 slug 列表。
+- `timeout`：单次执行超时秒数。
+
+`/stream` 的 `done` 事件携带 `content`（最终文本）、`files`（新增产物列表）与 `session_id`。任务结束后会自动清理本次生成的 `build/` / `frames/` 等中间目录（可通过 `PIAGENT_PRUNE_INTERMEDIATE_DIRS=false` 关闭）。
 
 ---
 
@@ -384,6 +567,7 @@ AgentFlow 整合了以下 agent-* 库：
 常见错误码：
 - `400` - 请求参数错误
 - `401` - 未认证
+- `402` - 配额超限（订阅套餐消息 / Agent 数量用尽；使用自己在「模型配置」里配置的 API 时不计入消息额度）
 - `403` - 无权限
 - `404` - 资源不存在
 - `500` - 服务器错误
