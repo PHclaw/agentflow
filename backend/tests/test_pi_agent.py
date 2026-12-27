@@ -642,6 +642,27 @@ class TestRunnerStream:
         assert result["content"] == "答案。"
         assert result["files"] == []
 
+    async def test_group_session_file_used_by_cli_and_sdk(self, workspace, fake_reader, monkeypatch):
+        path = workspace / "sessions" / "group.jsonl"
+        runner = PiAgentRunner(timeout=5)
+        captured = fake_reader([])
+        args = dict(message="继续", agent_id="member", session_file=path)
+        [e async for e in runner.stream(**args)]
+        cmd = captured["cmd"]
+        assert cmd[cmd.index("--session") + 1] == str(path) and "--session-id" not in cmd
+
+        config = {}
+
+        def read_config(ws):
+            config.update(json.loads(next(ws.glob(".agentflow_sdk_*.json")).read_text(encoding="utf-8")))
+
+        monkeypatch.setattr(pi_mod, "resolve_sdk_model", lambda agent: ({"id": "demo"}, "dummy"))
+        monkeypatch.setattr(pi_mod, "find_node_executable", lambda: "node")
+        fake_reader([], produce=read_config)
+        [e async for e in runner.stream(**args)]
+        assert config["sessionFile"] == str(path)
+        assert "dummy" not in json.dumps(config)
+
     async def test_command_includes_session_and_skills(self, workspace, fake_reader, tmp_path, monkeypatch):
         skill_dir = tmp_path / "excel"
         skill_dir.mkdir()

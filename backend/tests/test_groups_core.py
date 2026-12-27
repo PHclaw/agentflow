@@ -426,6 +426,105 @@ async def test_group_reply_receives_recent_history(core_client, core_db, monkeyp
     assert "项目代号是什么？" in captured[-1]
 
 
+async def test_pi_followup_only_sends_unseen_group_history(core_client, core_db, monkeypatch, tmp_path):
+    from unittest.mock import AsyncMock
+
+    from app.services.pi_agent import pi_agent_runner
+
+    monkeypatch.setattr(groups_api, "consume_chat", AsyncMock())
+    monkeypatch.setenv("AGENTFLOW_UPLOADS_DIR", str(tmp_path))
+    user, _ = await seed_two_users(core_db)
+    headers = auth_headers(user)
+    a, b = "agent-u1-a", "agent-u1-b"
+    created = await create_group(core_client, headers, "接力群", [a, b])
+    url = f"{GROUPS_URL}/{created.json()['id']}/messages"
+    calls = []
+    interrupted = False
+
+    async def stream(*, session_file, message, agent_id, **kwargs):
+        calls.append((session_file, message))
+        if not session_file.exists():
+            session_file.write_text('{"type":"session","id":"test"}\n', encoding="utf-8")
+        if interrupted:
+            yield {"type": "error", "content": "超时"}
+            return
+        yield {"type": "done", "content": f"处理完毕 {agent_id}"}
+
+    monkeypatch.setattr(pi_agent_runner, "stream", stream)
+
+    async def ask(agent_id, text):
+        response = await core_client.post(
+            url, headers=headers, json={"content": text, "agent_id": agent_id, "execution_mode": "pi"},
+        )
+        assert response.status_code == 200, response.text
+        events = parse_sse(response.text)
+        assert events[-2]["type"] == ("error" if interrupted else "agent_done"), events
+        return events[0]["user_message_id"]
+
+    first = await ask(a, "项目代号蓝鲸")
+    await ask(a, "再补充一下")
+    assert calls[0][0] == calls[1][0]
+    assert "蓝鲸" not in calls[1][1] and "再补充一下" in calls[1][1]
+    await ask(b, "新增预算信息")
+    assert calls[2][0] != calls[0][0] and "蓝鲸" in calls[2][1]
+    await ask(a, "继续整理")
+    assert calls[3][0] == calls[0][0]
+    assert "新增预算信息" in calls[3][1] and "蓝鲸" not in calls[3][1]
+
+    changed = await core_client.patch(f"{url}/{first}", headers=headers, json={"content": "改叫海星"})
+    assert changed.status_code == 200
+    await ask(a, "再看一下")
+    assert calls[4][0] != calls[3][0] and "海星" in calls[4][1] and "蓝鲸" not in calls[4][1]
+    interrupted = True
+    await ask(a, "模拟中断")
+    interrupted = False
+    await ask(a, "重试")
+    assert calls[6][0] != calls[5][0] and "海星" in calls[6][1]
+
+
+@pytest.mark.parametrize("protocol", ["NEXT", "HANDOFF"])
+async def test_pi_routing_keeps_history_while_handoff_reuses_member(
+    core_client, core_db, monkeypatch, tmp_path, protocol,
+):
+    from unittest.mock import AsyncMock
+
+    from app.services.pi_agent import pi_agent_runner
+
+    monkeypatch.setenv("AGENTFLOW_UPLOADS_DIR", str(tmp_path))
+    user, _ = await seed_two_users(core_db)
+    headers = auth_headers(user)
+    a, b = "agent-u1-a", "agent-u1-b"
+    group = await create_group(
+        core_client, headers, "协作", [a, b], route_mode="auto", settings={"collaboration_mode": "chain"},
+    )
+    url = f"{GROUPS_URL}/{group.json()['id']}/messages"
+    router = AsyncMock(return_value='{"assignee":"资料整理助手","reason":"整理","confidence":0.98}')
+    monkeypatch.setattr("app.services.group_chat.LLMService.chat", router)
+    calls = []
+
+    async def stream(*, session_file, message, agent_id, **kwargs):
+        calls.append((agent_id, session_file, message))
+        if not session_file.exists():
+            session_file.write_text('{"type":"session","id":"test"}\n', encoding="utf-8")
+        content = "已完成" if agent_id == b else f"确认三项 [[{protocol}: 表格分析助手 | 复核]]"
+        yield {"type": "done", "content": content}
+
+    monkeypatch.setattr(pi_agent_runner, "stream", stream)
+    await core_client.post(
+        url, headers=headers, json={"content": "旧项目代号星河", "agent_id": b, "execution_mode": "pi"},
+    )
+    router.assert_not_awaited()
+    result = await core_client.post(
+        url, headers=headers, json={"content": "整理新记录", "execution_mode": "pi"},
+    )
+    assert any(e["type"] == "handoff" for e in parse_sse(result.text)), result.text
+    assert "星河" in router.call_args.kwargs["messages"][0]["content"]
+    assert [call[0] for call in calls] == [b, a, b]
+    assert calls[2][1] == calls[0][1] != calls[1][1]
+    assert "星河" in calls[1][2] and "星河" not in calls[2][2]
+    assert "确认三项" in calls[2][2] and "整理新记录" in calls[2][2]
+
+
 async def test_cancel_execution_records_system_message(core_client, core_db):
     """取消接口落一条系统消息，前端刷新能看到取消痕迹，且只限群成员。"""
     user1, user2 = await seed_two_users(core_db)

@@ -30,7 +30,7 @@ from ..core.logging import logger
 from ..models.agent import Agent
 from ..models.group import AgentGroup, GroupMessage, MessageReaction, MessageRead
 from ..models.subscription import Subscription
-from ..services import group_files
+from ..services import group_files, group_pi_session
 from ..services.entitlement import check_chat, consume_chat
 from ..services.group_chat import (
     build_chain_prompt,
@@ -410,6 +410,7 @@ async def update_group(
         merged = dict(group.settings or {})
         merged.update(public_settings(data.settings))
         group.settings = merged
+    removed = set()
     if data.agent_ids is not None:
         rows = await db.execute(
             select(Agent).where(Agent.id.in_(data.agent_ids), Agent.user_id == user_id)
@@ -418,9 +419,12 @@ async def update_group(
         missing = [i for i in data.agent_ids if i not in valid]
         if missing:
             raise HTTPException(status_code=400, detail=f"以下智能体不存在或无权访问: {missing}")
+        removed = set(group.agent_ids or []) - set(data.agent_ids)
         group.agent_ids = list(data.agent_ids)
 
     await db.commit()
+    for agent_id in removed:
+        group_pi_session.purge(group_id, agent_id)
     await db.refresh(group)
     agents = await load_agents(db, group)
     return _group_payload(group, agents)
@@ -491,6 +495,7 @@ async def remove_group_member(
             await db.delete(agent)
 
     await db.commit()
+    group_pi_session.purge(group_id, agent_id)
     await db.refresh(group)
     agents = await load_agents(db, group)
     payload = _group_payload(group, agents)
@@ -525,6 +530,7 @@ async def delete_group(
     await db.commit()
     # 记录删了，磁盘上的文件也要一起清，否则变成没人能访问的孤儿
     group_files.purge_group_dir(group.id)
+    group_pi_session.purge(group_id)
     return {"ok": True}
 
 
@@ -587,6 +593,7 @@ async def edit_message(
     m.meta = meta
     await invalidate_summary(db, group, message_id)
     await db.commit()
+    group_pi_session.purge(group_id)
     await db.refresh(m)
     return _message_payload(m)
 
@@ -621,6 +628,7 @@ async def revoke_message(
     m.content = ""
     await invalidate_summary(db, group, message_id)
     await db.commit()
+    group_pi_session.purge(group_id)
     return {"ok": True, "id": message_id}
 
 
@@ -925,6 +933,7 @@ async def send_message(
                 mention_reason = f"接着 {mentioned.name} 上一条回复继续"
 
     async def event_stream():
+        pi_session = None
         try:
             # 先告诉前端「正在判断」，同时把用户消息的正式 id 带回去。
             # 前端先渲染的是负数临时 id，不换成正数的话后面的引用块找不到原文。
@@ -1065,7 +1074,8 @@ async def send_message(
             hop = 0
             current_agent = agent
             visited: set[str] = {agent.id}
-            task_text = effective_content
+            handoff_from = None
+            carried = ""
             artifacts: list[dict[str, Any]] = []
             # 协作状态：链路上每个人已经贡献的内容（谁说了什么）
             collab_mode = (group.settings or {}).get("collaboration_mode", "single")
@@ -1104,6 +1114,23 @@ async def send_message(
                         logger.warning("copy group files to workspace failed: %s", exc)
 
                 try:
+                    # 路由和协作汇总仍然使用全群上下文。每位执行者只补上自己没见过的消息。
+                    member_content = effective_content
+                    if effective_mode == "pi":
+                        pi_session = await asyncio.to_thread(
+                            group_pi_session.GroupPiSession.take, group.id, current_agent
+                        )
+                        if pi_session.through_id:
+                            delta = await build_group_history(
+                                db, group.id, exclude_message_id=user_msg.id,
+                                after_message_id=pi_session.through_id,
+                            )
+                            member_content = delta + effective_content.removeprefix(history_block)
+                    task_text = member_content
+                    if handoff_from is not None:
+                        task_text = build_handoff_prompt(
+                            current_agent, member_content, handoff_from, carried, asked_by
+                        )
                     # 新成员用专门的交接话术：它不知道自己是「被临时招来的」，
                     # 也不知道前面发生了什么，不说清楚就会像普通成员那样回答。
                     if current_is_recruited:
@@ -1114,7 +1141,7 @@ async def send_message(
                     elif contributions:
                         # 链路上的人：拿到前面所有同事的结论，接着补自己那块
                         prompt_text = build_chain_prompt(
-                            current_agent, effective_content, contributions,
+                            current_agent, member_content, contributions,
                             chain_focus, asked_by, peers=agents,
                         ) + file_hint
                     else:
@@ -1129,19 +1156,26 @@ async def send_message(
                         # 事件逐条转发给前端（thinking / tool_call / text / done）
                         from app.services.pi_agent import pi_agent_runner
 
+                        completed = False
                         async for ev in pi_agent_runner.stream(
                             message=prompt_text,
                             agent_id=current_agent.id,
                             agent=current_agent,
-                            session_id=None,
+                            session_file=pi_session.file,
                         ):
                             etype = ev.get("type")
                             if etype == "done":
+                                completed = True
                                 raw = ev.get("content") or ""
                                 artifacts = ev.get("files") or []
                                 continue
                             # 群聊事件带上 agent 标识，前端才知道是谁在动
                             yield f"data: {json.dumps({**ev, 'agent_id': current_agent.id, 'agent': current_agent.name}, ensure_ascii=False, default=str)}\n\n"
+                            if etype == "error":
+                                yield 'data: {"type": "done"}\n\n'
+                                return
+                        if not completed:
+                            raise RuntimeError("PiAgent 未返回完整结果")
                     else:
                         runtime = IntegratedAgentRuntime(current_agent.id, db, user_id)
                         await runtime.initialize()
@@ -1185,7 +1219,7 @@ async def send_message(
 
                         # 顺序：先落这位的发言，再落转交说明。
                         # 反过来的话界面上会看到「交给 X」出现在 X 开口之前。
-                        await save_message(
+                        part_msg = await save_message(
                             db, group.id, "agent", part_text,
                             sender_id=current_agent.id,
                             sender_name=current_agent.name,
@@ -1205,6 +1239,8 @@ async def send_message(
                             },
                         )
                         await db.commit()
+                        if pi_session:
+                            await asyncio.to_thread(pi_session.save, part_msg.id)
                         yield f"data: {json.dumps({'type': 'handoff', 'id': chain_msg.id, 'from': current_agent.name, 'from_agent_id': current_agent.id, 'to': target_agent.name, 'to_agent_id': target_agent.id, 'reason': next_focus, 'content': chain_link, 'carried': part_text, 'mode': 'chain', 'reply_to': user_msg.id}, ensure_ascii=False)}\n\n"
 
                         current_agent = target_agent
@@ -1357,6 +1393,10 @@ async def send_message(
                     )
                     interim_id = interim_msg.id
                     await db.commit()
+                    if pi_session:
+                        await asyncio.to_thread(pi_session.save, interim_id)
+                elif pi_session:
+                    pi_session.discard_unsaved()
 
                 handoff_text = (
                     f"{current_agent.name} 把任务转交给 {next_agent.name}"
@@ -1377,9 +1417,7 @@ async def send_message(
                 yield f"data: {json.dumps({'type': 'handoff', 'id': handoff_msg.id, 'interim_id': interim_id, 'from': current_agent.name, 'from_agent_id': current_agent.id, 'to': next_agent.name, 'to_agent_id': next_agent.id, 'reason': why, 'content': handoff_text, 'carried': carried, 'reply_to': user_msg.id}, ensure_ascii=False)}\n\n"
 
                 # 换人，并把前一位确认的内容带过去
-                task_text = build_handoff_prompt(
-                    next_agent, effective_content, current_agent, carried, asked_by
-                )
+                handoff_from = current_agent
                 current_agent = next_agent
                 raw = ""
                 artifacts = []
@@ -1425,6 +1463,8 @@ async def send_message(
             )
             await consume_chat(db, sub, current_agent)
             await db.commit()
+            if pi_session:
+                await asyncio.to_thread(pi_session.save, reply_msg.id)
 
             yield f"data: {json.dumps({'type': 'agent_done', 'id': reply_msg.id, 'agent_id': current_agent.id, 'agent': current_agent.name, 'reply_to': user_msg.id, 'content': content, 'execution_mode': effective_mode, 'files': artifacts, 'handoff_hops': hop}, ensure_ascii=False, default=str)}\n\n"
 
@@ -1450,6 +1490,10 @@ async def send_message(
             await db.rollback()
             yield f"data: {json.dumps({'type': 'error', 'content': str(exc)}, ensure_ascii=False)}\n\n"
             yield f"data: {json.dumps({'type': 'done'}, ensure_ascii=False)}\n\n"
+
+        finally:
+            if pi_session:
+                pi_session.discard_unsaved()
 
     return StreamingResponse(
         event_stream(),
