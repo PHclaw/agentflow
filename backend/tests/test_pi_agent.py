@@ -29,6 +29,7 @@ from app.services.pi_agent import (
     find_pi_executable,
     is_process_narration,
     is_usable_artifact,
+    prune_intermediate_dirs,
     resolve_skill_files,
     screen_stream_delta,
     snapshot_workspace,
@@ -867,3 +868,66 @@ class TestSdkRouting:
         assert "apiKey" not in cfg["model"]
         assert api_key == "sk-secret"
         assert cfg["prompt"] == "hi"
+
+
+class TestPruneIntermediateDirs:
+    """#152：清理视频生成中间目录，避免工作区长期膨胀。"""
+
+    def test_removes_intermediate_frames_but_keeps_final_and_uploads(self, tmp_path, monkeypatch):
+        import os
+        import time
+
+        monkeypatch.setattr(settings, "PIAGENT_PRUNE_INTERMEDIATE_DIRS", True)
+        ws = tmp_path / "ws"
+        frames = ws / "frames"
+        build_root = ws / "build"
+        build_frames = build_root / "frames"
+        frames.mkdir(parents=True)
+        build_frames.mkdir(parents=True)
+        (frames / "0000.png").write_bytes(b"\x89PNG frame")
+        (frames / "0001.png").write_bytes(b"\x89PNG frame")
+        (build_frames / "temp.html").write_text("<html>", encoding="utf-8")
+        (ws / "成片.mp4").write_bytes(b"\x00\x00\x00\x18ftypmp42")
+        (ws / "说明.md").write_text("制作说明", encoding="utf-8")
+        (ws / "用户上传.xlsx").write_bytes(b"PK")
+        # 确保目录 mtime 晚于阈值
+        now = time.time()
+        os.utime(frames, (now, now))
+        os.utime(build_root, (now, now))
+        os.utime(build_frames, (now, now))
+
+        removed = prune_intermediate_dirs(ws, newer_than=now - 10)
+
+        assert removed > 0
+        assert not list(frames.iterdir())
+        assert not list(build_root.iterdir())
+        assert (ws / "成片.mp4").exists()
+        assert (ws / "说明.md").exists()
+        assert (ws / "用户上传.xlsx").exists()
+
+    def test_keeps_preexisting_intermediate_dir(self, tmp_path, monkeypatch):
+        import os
+        import time
+
+        monkeypatch.setattr(settings, "PIAGENT_PRUNE_INTERMEDIATE_DIRS", True)
+        ws = tmp_path / "ws"
+        frames = ws / "frames"
+        frames.mkdir(parents=True)
+        (frames / "0000.png").write_bytes(b"\x89PNG frame")
+        old = time.time() - 3600
+        os.utime(frames, (old, old))
+
+        removed = prune_intermediate_dirs(ws, newer_than=time.time() - 10)
+
+        assert removed == 0
+        assert (frames / "0000.png").exists()
+
+    def test_disabled_by_setting(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(settings, "PIAGENT_PRUNE_INTERMEDIATE_DIRS", False)
+        ws = tmp_path / "ws"
+        frames = ws / "frames"
+        frames.mkdir(parents=True)
+        (frames / "0000.png").write_bytes(b"\x89PNG frame")
+
+        assert prune_intermediate_dirs(ws) == 0
+        assert (frames / "0000.png").exists()

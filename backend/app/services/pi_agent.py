@@ -25,6 +25,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -519,6 +520,53 @@ def prune_unknown_new_files(
     return removed
 
 
+def prune_intermediate_dirs(
+    workspace: str | Path,
+    *,
+    newer_than: float | None = None,
+) -> int:
+    """清理视频生成等任务留下的中间目录（``build/``/``frames/``/``ref_frames/`` 等）。
+
+    这些目录在扫描时已被 :data:`_SKIP_DIR_NAMES` 跳过，不会作为附件回传，
+    但逐帧 PNG / 临时 HTML / 音频会长期堆积占用磁盘（#152）。本函数只删
+    命中中间目录名、且修改时间晚于 ``newer_than`` 的目录内容，因此：
+
+    - 用户上传的文件、最终 MP4/说明文档都在中间目录之外，不会被删；
+    - 运行前就存在的中间目录（``newer_than`` 之后未改动）保持不动；
+    - 清理失败静默跳过，不影响主流程。
+
+    返回删除的文件/目录数量供日志。
+    """
+    if not settings.PIAGENT_PRUNE_INTERMEDIATE_DIRS:
+        return 0
+    workspace = Path(workspace)
+    intermediate_names = {"build", "frames", "ref_frames", "final_frames"}
+    removed = 0
+
+    for root, dirs, _files in os.walk(workspace, topdown=False):
+        for name in dirs:
+            if name not in intermediate_names:
+                continue
+            dp = Path(root) / name
+            try:
+                if newer_than is not None and dp.stat().st_mtime < newer_than:
+                    continue
+            except OSError:
+                continue
+            # 只删目录内的内容，不删目录本身；避免误伤挂载点或权限问题
+            try:
+                for child in list(dp.iterdir()):
+                    if child.is_dir() and not child.is_symlink():
+                        shutil.rmtree(child)
+                    else:
+                        child.unlink(missing_ok=True)
+                    removed += 1
+            except OSError:
+                # 子进程可能仍持有句柄，跳过即可，残留交给下次或 TTL
+                continue
+    return removed
+
+
 # --------------------------------------------------------------------------
 # 子进程执行
 # --------------------------------------------------------------------------
@@ -833,6 +881,7 @@ class PiAgentRunner:
             yield {"type": "error", "content": f"写入提示词文件失败：{exc}"}
             return
 
+        run_started_at = time.time()
         files_before = snapshot_workspace(workspace)
         parser = PiEventParser()
         process_holder: dict[str, subprocess.Popen] = {}
@@ -960,6 +1009,14 @@ class PiAgentRunner:
                     sdk_config_file.unlink(missing_ok=True)
                 except OSError:  # pragma: no cover
                     pass
+            # 清理本次运行产生的中间目录内容（逐帧 PNG 等），避免工作区长期膨胀；
+            # 失败不影响主流程（成功、超时、异常、客户端断开都会走到这里）
+            try:
+                pruned = prune_intermediate_dirs(workspace, newer_than=run_started_at - 1)
+                if pruned:
+                    logger.debug("工作区 %s 清理 %d 个中间目录产物", workspace, pruned)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("中间目录清理异常 %s: %s", workspace, exc)
 
     async def run(
         self,
