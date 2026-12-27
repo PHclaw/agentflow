@@ -576,13 +576,7 @@ def find_node_executable() -> str | None:
 _BRIDGE_PATH = Path(__file__).with_name("pi_sdk_bridge.mjs")
 
 
-def resolve_sdk_config(
-    agent: Any,
-    workspace: Path,
-    message: str,
-    system_prompt: str,
-    skill_files: Sequence[str],
-) -> tuple[dict[str, Any], str] | None:
+def resolve_sdk_model(agent: Any) -> tuple[dict[str, str], str] | None:
     """决定是否走 Pi SDK 自定义模型路径。
 
     分流规则：Agent 显式指定了自定义模型（``model_config.model`` 非空且不等于
@@ -611,17 +605,27 @@ def resolve_sdk_config(
     if not base_url:
         return None
 
+    return {"provider": "af-custom", "baseUrl": base_url, "id": custom_model}, api_key
+
+
+def resolve_sdk_config(
+    agent: Any,
+    workspace: Path,
+    message: str,
+    system_prompt: str,
+    skill_files: Sequence[str],
+) -> tuple[dict[str, Any], str] | None:
+    resolved = resolve_sdk_model(agent)
+    if resolved is None:
+        return None
+    model, api_key = resolved
     # 配置对象不含密钥；密钥由调用方单独经环境变量传给子进程
     config = {
         "cwd": str(workspace),
         "prompt": message,
         "systemPrompt": system_prompt,
         "skills": [str(p) for p in skill_files],
-        "model": {
-            "provider": "af-custom",
-            "baseUrl": base_url,
-            "id": custom_model,
-        },
+        "model": model,
     }
     return config, api_key
 
@@ -761,6 +765,7 @@ class PiAgentRunner:
         skill_files: Sequence[str],
         system_prompt: str,
         session_id: str | None,
+        session_file: Path | None = None,
     ) -> list[str]:
         """组装 pi 的 argv（不含 exe 本身）。"""
         cmd = [
@@ -777,7 +782,10 @@ class PiAgentRunner:
         else:
             cmd.append("--no-skills")
 
-        if session_id:
+        if session_file is not None:
+            # 仅由服务端群会话管理器生成。外部传入的 session_id 不能用作路径。
+            cmd.extend(["--session", str(session_file)])
+        elif session_id:
             cmd.extend(["--session-id", session_id])
 
         if settings.PIAGENT_PROVIDER:
@@ -797,6 +805,7 @@ class PiAgentRunner:
         agent_id: str,
         agent: Any = None,
         session_id: str | None = None,
+        session_file: Path | None = None,
         skills: Iterable[str] | None = None,
         timeout: int | None = None,
     ) -> AsyncIterator[dict[str, Any]]:
@@ -839,6 +848,8 @@ class PiAgentRunner:
                 # 自定义模型：走 Pi SDK 桥接。API Key 只经环境变量传递，
                 # 不写入磁盘配置文件，避免明文密钥落盘。
                 sdk_cfg, api_key = sdk_resolved
+                if session_file is not None:
+                    sdk_cfg["sessionFile"] = str(session_file)
                 if api_key:
                     env["AF_PI_API_KEY"] = api_key
                 sdk_config_file = workspace / f".agentflow_sdk_{uuid.uuid4().hex}.json"
@@ -856,6 +867,7 @@ class PiAgentRunner:
                     skill_files=skill_files,
                     system_prompt=system_prompt,
                     session_id=session_id,
+                    session_file=session_file,
                 )
                 cmd = wrap_cmd_for_windows(exe, args)
                 logger.info("PiAgent 启动 agent=%s skills=%d workspace=%s", agent_id, len(skill_files), workspace)

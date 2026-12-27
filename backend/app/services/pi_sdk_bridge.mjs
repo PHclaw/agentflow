@@ -20,10 +20,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
 
 const require = createRequire(import.meta.url);
 
-function resolveSdk() {
+async function resolveSdk() {
   const candidates = [
     "@earendil-works/pi-coding-agent",
     path.join(
@@ -34,9 +35,18 @@ function resolveSdk() {
   ];
   for (const candidate of candidates) {
     try {
-      return require(candidate);
+      // 新版 Pi 只导出 ESM 的 import 入口。全局目录需先解析到入口文件。
+      const specifier = path.isAbsolute(candidate)
+        ? pathToFileURL(require.resolve(candidate)).href
+        : candidate;
+      return await import(specifier);
     } catch {
-      // 继续找下一个位置
+      // 兼容只提供 CommonJS 入口或通过 NODE_PATH 安装的旧版本。
+      try {
+        return require(candidate);
+      } catch {
+        // 继续找下一个位置
+      }
     }
   }
   throw new Error(
@@ -54,7 +64,7 @@ async function main() {
     throw new Error("缺少配置文件路径参数");
   }
   const cfg = JSON.parse(fs.readFileSync(configPath, "utf8"));
-  const sdk = resolveSdk();
+  const sdk = await resolveSdk();
   const { createAgentSession, ModelRuntime, SessionManager, DefaultResourceLoader, getAgentDir } = sdk;
 
   const cwd = cfg.cwd || process.cwd();
@@ -121,7 +131,9 @@ async function main() {
       model,
       modelRuntime,
       resourceLoader: loader,
-      sessionManager: SessionManager.inMemory(),
+      sessionManager: cfg.sessionFile
+        ? SessionManager.open(cfg.sessionFile, undefined, cwd)
+        : SessionManager.inMemory(),
     });
     session = created.session;
 

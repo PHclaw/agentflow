@@ -98,6 +98,7 @@ async def build_group_history(
     group_id: str,
     *,
     exclude_message_id: int | None = None,
+    after_message_id: int | None = None,
     model_config: dict | None = None,
 ) -> str:
     """只处理当前消息之前的历史，摘要与本轮消息一起提交。"""
@@ -106,6 +107,8 @@ async def build_group_history(
     )
     if exclude_message_id is not None:
         stmt = stmt.where(GroupMessage.id < exclude_message_id)
+    if after_message_id is not None:
+        stmt = stmt.where(GroupMessage.id > after_message_id)
     rows = (await db.scalars(stmt.order_by(GroupMessage.id.desc()).limit(GROUP_HISTORY_LIMIT + 1))).all()
 
     # 从最新消息往回取，长消息触发字符上限时也不能挤掉刚刚的对话。
@@ -124,7 +127,8 @@ async def build_group_history(
     history = ""
     if recent:
         history = "本群最近的消息（按时间从前到后，供你理解上下文）：\n" + "\n".join(reversed(recent)) + "\n\n"
-    if older_id is None:
+    # 增量窗口只给已有上下文的成员，不能用它覆盖全群滚动摘要。
+    if older_id is None or after_message_id is not None:
         return history
 
     group = await db.get(AgentGroup, group_id)
