@@ -2,6 +2,11 @@
 
 > 本页由 README 拆分而来，内容与代码同步维护。返回 [README](../README.md)。
 
+## 未发布 — PiAgent 工作区清理
+
+- 运行结束后清理本次产生的视频中间目录（`build/` / `frames/` / `ref_frames/` / `final_frames/`）逐帧产物，避免工作区长期膨胀；用户上传文件、最终 MP4/说明文档与运行前的目录保持不动。
+- 新增 `PIAGENT_PRUNE_INTERMEDIATE_DIRS` 开关（默认 True），可设为 False 保留中间产物用于调试；清理失败不影响主流程。
+
 ## 未发布 — 群聊工作模式
 
 - PiAgent 报错时记录系统失败消息并结束本轮，不再发送 `agent_done`、保存空回复或扣减聊天额度。

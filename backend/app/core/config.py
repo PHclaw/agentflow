@@ -98,6 +98,9 @@ class Settings(BaseSettings):
     PIAGENT_WORKSPACE_ROOT: str = ""
     # 技能目录；留空则用仓库根的 skills/
     PIAGENT_SKILLS_DIR: str = ""
+    # 运行结束后清理视频生成等中间目录（build/frames/ref_frames/final_frames）的逐帧产物，
+    # 避免工作区长期膨胀；设为 False 可保留中间产物用于调试
+    PIAGENT_PRUNE_INTERMEDIATE_DIRS: bool = True
     
     # 外部只读数据源（ERP）连接器：供工作流 erp_read 工具节点调用
     EXTERNAL_CONNECTORS_ENABLED: bool = True
