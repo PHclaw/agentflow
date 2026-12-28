@@ -80,7 +80,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="AgentFlow API",
     description="🚀 AI Agent 部署平台 | 可视化工作流 | RAG 知识库 | 多模型集成",
-    version="2.0.2",
+    version="2.0.3",
     lifespan=lifespan,
     docs_url="/docs",
     redoc_url="/redoc",
@@ -185,7 +185,7 @@ async def root():
     """根路径"""
     return {
         "name": "AgentFlow API",
-        "version": "2.0.2",
+        "version": "2.0.3",
         "docs": "/docs",
         "health": "/api/v1/monitoring/health",
         "features": [
@@ -205,7 +205,7 @@ async def health():
     return {
         "status": "healthy",
         "service": "AgentFlow",
-        "version": "2.0.2",
+        "version": "2.0.3",
         "timestamp": time.time()
     }
 
