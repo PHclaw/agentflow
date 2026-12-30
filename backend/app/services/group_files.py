@@ -52,7 +52,7 @@ ALLOWED_EXTENSIONS = frozenset({
     # 数据与配置
     ".json", ".yaml", ".yml", ".xml", ".toml", ".ini",
     # 代码（PiAgent 的工作场景需要）
-    ".py", ".js", ".ts", ".tsx", ".jsx", ".sql", ".html", ".css",
+    ".py", ".js", ".ts", ".tsx", ".jsx", ".sql", ".html", ".htm", ".css",
     # 压缩
     ".zip",
 })
@@ -296,3 +296,30 @@ def summarize_for_prompt(files: Iterable[dict[str, Any]]) -> str:
         "文件已就位，可直接读取。读完直接给结论，不要复述文件名，"
         "也不要让用户重新提供文件。"
     )
+
+
+def snapshot_artifact(
+    group_id: str,
+    src_path: Path,
+    original_name: str,
+) -> dict[str, Any] | None:
+    """把工作模式产物快照成群文件，返回可直接落进消息 ``meta.files`` 的描述。
+
+    工作区的同名文件会被后续生成覆盖，导致旧消息点下载拿到最新版。快照到群目录后
+    复用 ``save_bytes`` 的唯一命名（同名自动加序号）与群归属校验，每条消息的附件
+    都指向独立不可变的副本，可准确「补发原件」。
+
+    返回的描述同时保留 ``path`` / ``modified`` 等 PiArtifact 字段，前端无需改动。
+    超出大小/容量限制或读取失败时返回 None，由调用方回退到原工作区路径，不阻断主流程。
+    """
+    try:
+        content = src_path.read_bytes()
+    except OSError:
+        return None
+    try:
+        info = save_bytes(group_id, original_name, content)
+    except GroupFileError:
+        return None
+    # 归一化英文名：save_bytes 的 describe 用 original_name 展示，这里保持一致
+    info["name"] = original_name
+    return info

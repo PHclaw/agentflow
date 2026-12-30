@@ -107,6 +107,43 @@ class SendMessage(BaseModel):
 
 
 # ---------------------------------------------------------------- helpers
+def _snapshot_agent_artifacts(
+    group_id: str,
+    agent_id: str,
+    artifacts: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """把工作模式产物快照成群文件，使每条消息的附件指向独立不可变的副本（#170）。
+
+    工作区同名文件会被后续生成覆盖，旧消息再下载会拿到最新版。快照到群目录后
+    复用 ``save_bytes`` 的唯一命名与群归属校验，可准确「补发原件」。保留
+    PiArtifact 的 path/modified 字段，并把 url 指向群文件下载接口，前端零改动。
+    单个产物快照失败时保留原条目，不阻断主流程。
+    """
+    from app.core.paths import pi_agent_workspace
+
+    workspace = pi_agent_workspace(agent_id)
+    result: list[dict[str, Any]] = []
+    for item in artifacts:
+        rel = item.get("path")
+        name = item.get("name") or ""
+        if not isinstance(rel, str) or not rel:
+            result.append(item)
+            continue
+        src = workspace / rel
+        snap = group_files.snapshot_artifact(group_id, src, name)
+        if snap is None:
+            result.append(item)
+            continue
+        result.append({
+            **item,
+            "name": snap["name"],
+            "stored_name": snap["stored_name"],
+            "size": snap["size"],
+            "url": snap["url"],
+        })
+    return result
+
+
 async def _get_group_or_404(db: AsyncSession, group_id: str, user_id: str) -> AgentGroup:
     row = await db.execute(
         select(AgentGroup).where(
@@ -1171,7 +1208,9 @@ async def send_message(
                             if etype == "done":
                                 completed = True
                                 raw = ev.get("content") or ""
-                                artifacts = ev.get("files") or []
+                                artifacts = _snapshot_agent_artifacts(
+                                    group.id, current_agent.id, ev.get("files") or []
+                                )
                                 continue
                             # 群聊事件带上 agent 标识，前端才知道是谁在动
                             yield f"data: {json.dumps({**ev, 'agent_id': current_agent.id, 'agent': current_agent.name}, ensure_ascii=False, default=str)}\n\n"
