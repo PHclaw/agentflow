@@ -227,6 +227,25 @@ class TestCrud:
         assert exc.value.field == "api_key"
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("provider", "old_key"), [("openai", "sk-openai"), ("ollama", "")]
+    )
+    async def test_switch_to_aiapi_network_needs_its_own_key(self, async_db, provider, old_key):
+        """切换到 AI API 时不沿用旧服务商的密钥；之后的编辑照常保留它自己的密钥。"""
+        config = await make_config(async_db, provider=provider, api_key=old_key)
+        switch = {"provider": "aiapi-network", "base_url": "", "model": "deepseek-v4.1-flash"}
+
+        with pytest.raises(svc.ConfigValidationError) as exc:
+            await svc.update_config(async_db, config, **switch)
+        assert exc.value.field == "api_key"
+        assert config.provider == provider
+
+        config = await svc.update_config(async_db, config, **switch, api_key="aiapi-key")
+        config = await svc.update_config(async_db, config, provider="aiapi-network", alias="改个名")
+        assert svc.decrypt_api_key(config) == "aiapi-key"
+        assert config.base_url == "https://api.aiapi.network/v1"
+
+    @pytest.mark.asyncio
     async def test_clearing_key_allowed_for_keyless_provider(self, async_db):
         """切换成无需密钥的 provider（如本地 Ollama）时可以清空密钥。"""
         # base_url 传空串才会回落到 ollama 预设端点
