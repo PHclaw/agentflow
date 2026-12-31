@@ -265,11 +265,21 @@ def copy_to_workspace(group_id: str, stored_names: Iterable[str], workspace: Pat
 def purge_group_dir(group_id: str) -> None:
     """群记录已删除，文件清理失败时记录警告，留给运维排查。"""
     try:
-        shutil.rmtree(group_dir(group_id))
-    except FileNotFoundError:
-        # 群里从未上传过文件，或目录已被清理。
+        directory = group_dir(group_id)
+    except GroupFileError:
+        logger.warning("清理群文件目录失败，group_id=%s", group_id, exc_info=True)
         return
-    except (GroupFileError, OSError):
+
+    def log_cleanup_error(_func, path, exc_info):
+        # 群里从未上传过文件，或目录已被清理。
+        if isinstance(exc_info[1], FileNotFoundError):
+            return
+        logger.warning("清理群文件失败，group_id=%s，path=%s", group_id, path, exc_info=exc_info)
+
+    # 兼容 Python 3.11。单个文件删除失败时继续清理其余文件。
+    try:
+        shutil.rmtree(directory, onerror=log_cleanup_error)
+    except OSError:
         logger.warning("清理群文件目录失败，group_id=%s", group_id, exc_info=True)
 
 
