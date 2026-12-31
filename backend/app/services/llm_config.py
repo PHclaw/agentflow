@@ -57,6 +57,12 @@ PROVIDER_PRESETS: dict[str, dict[str, Any]] = {
         "requires_key": True,
         "hint": "OpenDesign Go OpenAI 兼容端点",
     },
+    "aiapi-network": {
+        "label": "AI API (aiapi.network)",
+        "base_url": "https://api.aiapi.network/v1",
+        "requires_key": True,
+        "hint": "OpenAI 兼容端点，密钥在 https://aiapi.network/keys 创建",
+    },
     "ollama": {
         "label": "Ollama（本地）",
         "base_url": "http://localhost:11434/v1",

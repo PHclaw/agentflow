@@ -102,6 +102,27 @@ class TestValidation:
             )
         assert exc.value.field == "api_key"
 
+    def test_aiapi_network_preset_validation(self):
+        result = svc.validate_payload(
+            alias="aiapi",
+            provider="aiapi-network",
+            base_url="",
+            model="deepseek-v4.1-flash",
+            api_key="k",
+        )
+        assert result["provider"] == "aiapi-network"
+        assert result["base_url"] == "https://api.aiapi.network/v1"
+
+        with pytest.raises(svc.ConfigValidationError) as exc:
+            svc.validate_payload(
+                alias="aiapi",
+                provider="aiapi-network",
+                base_url="",
+                model="deepseek-v4.1-flash",
+                api_key="",
+            )
+        assert exc.value.field == "api_key"
+
     def test_empty_model(self):
         with pytest.raises(svc.ConfigValidationError) as exc:
             svc.validate_payload(
@@ -579,6 +600,16 @@ class TestProvidersCatalog:
         assert go_entry["base_url"] == "https://amr-link.open-design.ai/v1"
         assert go_entry["requires_key"] is True
         assert any(m["name"] == "deepseek-v4.1-flash" for m in go_entry["models"])
+
+        aiapi_entry = next(item for item in catalog if item["value"] == "aiapi-network")
+        assert aiapi_entry["label"] == "AI API (aiapi.network)"
+        assert aiapi_entry["base_url"] == "https://api.aiapi.network/v1"
+        assert aiapi_entry["requires_key"] is True
+        assert [m["name"] for m in aiapi_entry["models"]] == [
+            "deepseek-v4.1-flash",
+            "glm-5.3-flash",
+            "gpt-6.1-terra",
+        ]
 
 
 class TestSelectableModels:
