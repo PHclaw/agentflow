@@ -19,6 +19,7 @@
 - 落盘名去掉路径分隔符与控制字符，且用 ``O_CREAT|O_EXCL`` 原子创建，
   并发上传同名文件不会互相覆盖
 """
+import logging
 import mimetypes
 import os
 import re
@@ -28,6 +29,8 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from app.core.config import settings
+
+logger = logging.getLogger(__name__)
 
 #: 单个文件上限。与 Agent 工作区上传保持一致，避免用户在两处遇到不同限制。
 MAX_FILE_BYTES = 10 * 1024 * 1024
@@ -260,19 +263,24 @@ def copy_to_workspace(group_id: str, stored_names: Iterable[str], workspace: Pat
 
 
 def purge_group_dir(group_id: str) -> None:
-    """删群时清掉它的文件目录。
-
-    不清理的话磁盘上会留下再也没人访问的孤儿文件——
-    数据库记录没了，用户也没有入口去删，只能靠运维手工翻目录。
-    """
-    import shutil
-
+    """群记录已删除，文件清理失败时记录警告，留给运维排查。"""
     try:
-        d = group_dir(group_id)
+        directory = group_dir(group_id)
     except GroupFileError:
+        logger.warning("清理群文件目录失败，group_id=%s", group_id, exc_info=True)
         return
-    if d.exists():
-        shutil.rmtree(d, ignore_errors=True)
+
+    def log_cleanup_error(_func, path, exc_info):
+        # 群里从未上传过文件，或目录已被清理。
+        if isinstance(exc_info[1], FileNotFoundError):
+            return
+        logger.warning("清理群文件失败，group_id=%s，path=%s", group_id, path, exc_info=exc_info)
+
+    # 兼容 Python 3.11。单个文件删除失败时继续清理其余文件。
+    try:
+        shutil.rmtree(directory, onerror=log_cleanup_error)
+    except OSError:
+        logger.warning("清理群文件目录失败，group_id=%s", group_id, exc_info=True)
 
 
 def new_batch_id() -> str:
