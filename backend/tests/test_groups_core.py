@@ -7,12 +7,13 @@ from sqlalchemy.engine import URL
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
-from app.api.auth import create_token
 from app.api import groups as groups_api
+from app.api.auth import create_token
 from app.core.database import Base, get_db
 from app.main import app
 from app.models.agent import Agent
 from app.models.user import User
+from app.services import group_files
 
 GROUPS_URL = "/api/v1/groups"
 
@@ -340,6 +341,47 @@ async def test_group_file_upload_download_and_cross_group_isolation(
         m for m in history.json()["messages"] if m["sender_type"] == "user"
     )
     assert "files" not in (user_msg.get("meta") or {})
+
+
+async def test_delete_group_only_removes_its_files(core_client, core_db, monkeypatch, tmp_path):
+    monkeypatch.setattr("app.core.config.settings.UPLOAD_DIR", str(tmp_path))
+    owner, _ = await seed_two_users(core_db)
+    headers = auth_headers(owner)
+    first = (await create_group(core_client, headers, "待删除群", ["agent-u1-a"])).json()["id"]
+    second = (await create_group(core_client, headers, "保留群", ["agent-u1-a"])).json()["id"]
+    group_files.save_bytes(first, "notes.txt", b"first")
+    group_files.save_bytes(second, "notes.txt", b"second")
+    source = tmp_path / "report.txt"
+    source.write_bytes(b"report")
+    assert group_files.snapshot_artifact(first, source, source.name) is not None
+
+    deleted = await core_client.delete(f"{GROUPS_URL}/{first}", headers=headers)
+
+    assert deleted.json() == {"ok": True}
+    assert not (tmp_path / "group_files" / first).exists()
+    assert group_files.resolve_file(second, "notes.txt").read_bytes() == b"second"
+    assert source.read_bytes() == b"report"
+
+
+async def test_delete_group_logs_file_cleanup_failure(core_client, core_db, monkeypatch, tmp_path, caplog):
+    monkeypatch.setattr("app.core.config.settings.UPLOAD_DIR", str(tmp_path))
+    owner, _ = await seed_two_users(core_db)
+    headers = auth_headers(owner)
+    group_id = (await create_group(core_client, headers, "文件群", ["agent-u1-a"])).json()["id"]
+    # 用普通文件占据目录路径，让 rmtree 在各平台上都稳定失败。
+    path = tmp_path / "group_files" / group_id
+    path.parent.mkdir()
+    path.write_bytes(b"unexpected file")
+
+    deleted = await core_client.delete(f"{GROUPS_URL}/{group_id}", headers=headers)
+
+    assert deleted.status_code == 200
+    assert deleted.json() == {"ok": True}
+    assert (await core_client.get(f"{GROUPS_URL}/{group_id}", headers=headers)).status_code == 404
+    assert any(
+        record.name == group_files.__name__ and group_id in record.message and record.exc_info
+        for record in caplog.records
+    )
 
 
 async def test_long_group_memory_in_reply_and_after_edits(core_client, core_db, monkeypatch):
