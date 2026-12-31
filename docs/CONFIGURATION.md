@@ -15,7 +15,7 @@ REDIS_URL=redis://localhost:6379/0
 
 # JWT 认证（必填，生产环境务必更换）
 JWT_SECRET_KEY=change-me-in-production
-ACCESS_TOKEN_EXPIRE_MINUTES=30
+JWT_EXPIRE_MINUTES=10080
 
 # LLM API Keys（至少填一个）
 OPENAI_API_KEY=sk-xxx
@@ -186,3 +186,35 @@ to keep using it.
 | `asyncpg` / `pgvector` | 仅 PostgreSQL 需要，SQLite 模式用不到 |
 
 需要完整功能时，改用 `pip install -r requirements.txt`（注意 `langgraph==0.0.20` + `langchain==0.1.4` 的锁定组合较旧，Python 3.13 下可能需要放宽松版本）。
+
+---
+
+## PiAgent 工作模式（可选）
+
+PiAgent 是可选引擎，开启后工作模式可读写独立工作区、生成真实文件（PPT / 视频 / 报告等）。默认 `PIAGENT_ENABLED=false`，未开启时 `/api/v1/pi/*` 接口返回 503。
+
+| 变量 | 默认 | 说明 |
+|:--|:--|:--|
+| `PIAGENT_ENABLED` | `false` | 是否启用 PiAgent 引擎 |
+| `PIAGENT_EXE` | `pi` | 可执行命令名 |
+| `PIAGENT_TIMEOUT` | `180` | 单次执行超时（秒） |
+| `PIAGENT_PROVIDER` / `PIAGENT_MODEL` | 空 | 覆盖 pi 默认的 provider / model |
+| `PIAGENT_WORKSPACE_ROOT` | 空 | 工作区根目录，留空用 `uploads/pi_workspace/<agent_id>` |
+| `PIAGENT_SKILLS_DIR` | 空 | 技能目录，留空用仓库根 `skills/` |
+| `PIAGENT_PRUNE_INTERMEDIATE_DIRS` | `true` | 运行结束后清理本次生成的 `build/` / `frames/` 等中间目录逐帧产物，避免工作区膨胀；设 `false` 可保留用于调试 |
+
+自定义模型（在「设置 → 模型配置」里指定的非默认模型）走官方 SDK，凭据动态注入；未指定则沿用 `pi` CLI 读 `.env` 默认配置。
+
+## 外部只读数据源（ERP 连接器，可选）
+
+ERP 连接器供工作流 `erp_read` 工具节点调用，连接强制只读事务，密码 Fernet 加密落库。
+
+| 变量 | 默认 | 说明 |
+|:--|:--|:--|
+| `EXTERNAL_CONNECTORS_ENABLED` | `true` | 是否启用外部连接器 |
+| `ALLOW_SQLITE_CONNECTORS` | `false` | 是否允许本地 SQLite 连接器（安全开关，见下） |
+| `CONNECTOR_DEFAULT_ROW_LIMIT` | `200` | 单次读取默认行数 |
+| `CONNECTOR_MAX_ROW_LIMIT` | `2000` | 单次读取最大行数 |
+| `CONNECTOR_TIMEOUT_SECONDS` | `10` | 连接 / 查询超时（秒） |
+
+**安全说明**：`dsn_override` 仅允许 `postgresql+asyncpg`（或启用 SQLite 后经校验的 SQLite 路径），且连接层按实际驱动强制 `default_transaction_read_only=true`。本地 SQLite 连接器默认禁用（`ALLOW_SQLITE_CONNECTORS=false`），以防任意登录用户把连接器指向平台自身数据库或任意可读文件；即便设为 `true`，解析到平台自身 `DATABASE_URL` 的路径仍会被拒绝。仅当需要连接受信任的外部 SQLite 文件时才开启此项。
