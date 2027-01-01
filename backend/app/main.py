@@ -2,8 +2,9 @@
 AgentFlow - AI Agent 部署平台
 生产级架构，支持 WebSocket、缓存、监控、日志
 """
+import asyncio
 import time
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -71,9 +72,18 @@ async def lifespan(app: FastAPI):
             "验证码只打印在后端日志里（[MAIL_ENABLED=false] 开头）。"
         )
 
+    # 工作区 TTL 兜底清理：默认部署没有 Celery worker，celery beat 里的清理任务
+    # 不会执行，所以进程内再起一个后台任务周期清理超期的 PiAgent 工作区残留（#182）。
+    from app.services.pi_agent import workspace_ttl_sweeper
+
+    ttl_sweeper_task = asyncio.create_task(workspace_ttl_sweeper())
+
     yield
-    
+
     # 关闭时清理资源
+    ttl_sweeper_task.cancel()
+    with suppress(asyncio.CancelledError):
+        await ttl_sweeper_task
     logger.info("AgentFlow shutting down...")
 
 

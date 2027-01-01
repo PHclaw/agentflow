@@ -202,6 +202,9 @@ PiAgent 是可选引擎，开启后工作模式可读写独立工作区、生成
 | `PIAGENT_WORKSPACE_ROOT` | 空 | 工作区根目录，留空用 `uploads/pi_workspace/<agent_id>` |
 | `PIAGENT_SKILLS_DIR` | 空 | 技能目录，留空用仓库根 `skills/` |
 | `PIAGENT_PRUNE_INTERMEDIATE_DIRS` | `true` | 运行结束后清理本次生成的 `build/` / `frames/` 等中间目录逐帧产物，避免工作区膨胀；设 `false` 可保留用于调试 |
+| `PIAGENT_WORKSPACE_TTL_DAYS` | `7` | 超期工作区残留的兜底清理 TTL（天）：应用进程每天自动清理超过该天数的中间目录产物与 `.tmp/.part/.bak` 等临时文件；设为 `0` 或负值关闭清理 |
+
+> 清理在应用进程内每天执行一次（不依赖 Celery worker）；删除单个文件失败只记日志并继续。
 
 自定义模型（在「设置 → 模型配置」里指定的非默认模型）走官方 SDK，凭据动态注入；未指定则沿用 `pi` CLI 读 `.env` 默认配置。
 

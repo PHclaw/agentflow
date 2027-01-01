@@ -651,6 +651,36 @@ def cleanup_stale_pi_workspaces(
     return stats
 
 
+#: 进程内 TTL 清理的默认间隔（秒）：默认部署没有 Celery worker，靠它兜底（#182）。
+_WORKSPACE_TTL_SWEEP_INTERVAL_SECONDS = 24 * 60 * 60
+
+
+async def workspace_ttl_sweeper(interval_seconds: float | None = None) -> None:
+    """进程内后台任务：周期清理超期的 PiAgent 工作区残留（#182）。
+
+    启动后先跑一次，之后按间隔重复。清理在工作线程中执行，不阻塞事件循环；
+    单次失败只记日志不退出循环；TTL <= 0 时直接返回（不清理）。
+    由应用 lifespan 启动并在关闭时取消。
+    """
+    if settings.PIAGENT_WORKSPACE_TTL_DAYS <= 0:
+        return
+    interval = (
+        _WORKSPACE_TTL_SWEEP_INTERVAL_SECONDS
+        if interval_seconds is None
+        else interval_seconds
+    )
+    while True:
+        try:
+            stats = await asyncio.to_thread(cleanup_stale_pi_workspaces)
+            if stats.get("removed_files") or stats.get("removed_dirs") or stats.get("errors"):
+                logger.info("PiAgent workspace TTL sweep: %s", stats)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - 清理失败不影响主流程
+            logger.warning("PiAgent workspace TTL sweep failed: %s", exc)
+        await asyncio.sleep(interval)
+
+
 # --------------------------------------------------------------------------
 # 子进程执行
 # --------------------------------------------------------------------------
