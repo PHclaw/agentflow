@@ -5,6 +5,8 @@ import os
 import time
 from pathlib import Path
 
+import pytest
+
 from app.celery_app import celery_app
 
 
@@ -96,3 +98,62 @@ class TestCleanupStalePiWorkspaces:
             celery_app.conf.beat_schedule["cleanup-pi-workspace-ttl"]["task"]
             == "app.celery_app.cleanup_pi_workspace_ttl"
         )
+
+
+class TestWorkspaceTtlSweeper:
+    """#182：进程内后台清理任务（默认部署没有 Celery worker 时靠它兜底）。"""
+
+    @pytest.mark.asyncio
+    async def test_sweeper_runs_periodically_and_cancels(self, monkeypatch):
+        import asyncio
+
+        from app.services import pi_agent as pi_mod
+
+        calls = []
+
+        def fake_cleanup(*args, **kwargs):
+            calls.append(1)
+            return {"removed_files": 0, "removed_dirs": 0, "errors": 0}
+
+        monkeypatch.setattr(pi_mod, "cleanup_stale_pi_workspaces", fake_cleanup)
+        task = asyncio.create_task(pi_mod.workspace_ttl_sweeper(interval_seconds=0.01))
+        await asyncio.sleep(0.05)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert len(calls) >= 2
+
+    @pytest.mark.asyncio
+    async def test_sweeper_continues_after_cleanup_error(self, monkeypatch):
+        import asyncio
+
+        from app.services import pi_agent as pi_mod
+
+        calls = []
+
+        def flaky_cleanup(*args, **kwargs):
+            calls.append(1)
+            if len(calls) == 1:
+                raise RuntimeError("boom")
+            return {"removed_files": 0, "removed_dirs": 0, "errors": 0}
+
+        monkeypatch.setattr(pi_mod, "cleanup_stale_pi_workspaces", flaky_cleanup)
+        task = asyncio.create_task(pi_mod.workspace_ttl_sweeper(interval_seconds=0.01))
+        await asyncio.sleep(0.05)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert len(calls) >= 2  # 第一次失败后仍在继续
+
+    @pytest.mark.asyncio
+    async def test_sweeper_disabled_when_ttl_non_positive(self, monkeypatch):
+        from app.core.config import settings
+        from app.services import pi_agent as pi_mod
+
+        calls = []
+        monkeypatch.setattr(settings, "PIAGENT_WORKSPACE_TTL_DAYS", 0)
+        monkeypatch.setattr(
+            pi_mod, "cleanup_stale_pi_workspaces", lambda *a, **k: calls.append(1)
+        )
+        await pi_mod.workspace_ttl_sweeper(interval_seconds=0.01)
+        assert calls == []
