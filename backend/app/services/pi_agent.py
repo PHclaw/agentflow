@@ -567,6 +567,90 @@ def prune_intermediate_dirs(
     return removed
 
 
+
+
+_INTERMEDIATE_DIR_NAMES = frozenset({"build", "frames", "ref_frames", "final_frames"})
+_TEMP_RESIDUAL_SUFFIXES = frozenset({".tmp", ".temp", ".part", ".partial", ".bak", ".pyc"})
+
+
+def cleanup_stale_pi_workspaces(
+    root: str | Path | None = None,
+    *,
+    ttl_days: int | None = None,
+    active_agent_ids: Iterable[str] | None = None,
+    now: float | None = None,
+) -> dict[str, int]:
+    """扫描 PiAgent 工作区根目录，按 TTL 清理超期的中间产物与临时残留文件（#174）。
+
+    保护规则：
+    - 处于 active_agent_ids 中的活跃工作区整个跳过；
+    - 中间目录（build/frames/ref_frames/final_frames）内仅清理 mtime 早于 TTL 阈值的条目；
+    - 工作区顶层与普通目录中仅清理超期的临时残留后缀（.tmp/.part/.bak 等），
+      绝不删除用户上传文件、最终产物（视频/文档/图片等）以及近期产物；
+    - 单个条目删除失败（如文件句柄占用）仅记录日志并继续处理其余条目。
+    """
+    from app.core.paths import pi_workspace_root
+
+    base = Path(root) if root is not None else pi_workspace_root()
+    effective_ttl_days = settings.PIAGENT_WORKSPACE_TTL_DAYS if ttl_days is None else ttl_days
+    if effective_ttl_days <= 0 or not base.exists():
+        return {"removed_files": 0, "removed_dirs": 0, "errors": 0}
+
+    cutoff = (time.time() if now is None else now) - effective_ttl_days * 86400
+    active_set = {str(a).strip() for a in (active_agent_ids or ()) if str(a).strip()}
+    stats = {"removed_files": 0, "removed_dirs": 0, "errors": 0}
+
+    try:
+        agent_dirs = list(base.iterdir())
+    except OSError as exc:
+        logger.warning("[PiAgent TTL] failed to list workspace root %s: %s", base, exc)
+        stats["errors"] += 1
+        return stats
+
+    for agent_dir in agent_dirs:
+        if not agent_dir.is_dir() or agent_dir.is_symlink():
+            continue
+        if agent_dir.name in active_set:
+            continue
+
+        for walk_root, dirs, files in os.walk(agent_dir, topdown=False):
+            walk_path = Path(walk_root)
+            rel_parts = walk_path.relative_to(agent_dir).parts
+            in_intermediate = any(part in _INTERMEDIATE_DIR_NAMES for part in rel_parts)
+
+            for fname in files:
+                fpath = walk_path / fname
+                if not in_intermediate and fpath.suffix.lower() not in _TEMP_RESIDUAL_SUFFIXES:
+                    continue
+                try:
+                    if fpath.stat().st_mtime >= cutoff:
+                        continue
+                    fpath.unlink(missing_ok=True)
+                    stats["removed_files"] += 1
+                except OSError as exc:
+                    logger.warning("[PiAgent TTL] failed to remove file %s: %s", fpath, exc)
+                    stats["errors"] += 1
+
+            for dname in dirs:
+                dpath = walk_path / dname
+                if dpath.is_symlink():
+                    continue
+                is_inter = in_intermediate or dname in _INTERMEDIATE_DIR_NAMES
+                if not is_inter:
+                    continue
+                try:
+                    if dpath.stat().st_mtime >= cutoff:
+                        continue
+                    if not any(dpath.iterdir()):
+                        dpath.rmdir()
+                        stats["removed_dirs"] += 1
+                except OSError as exc:
+                    logger.warning("[PiAgent TTL] failed to remove dir %s: %s", dpath, exc)
+                    stats["errors"] += 1
+
+    return stats
+
+
 # --------------------------------------------------------------------------
 # 子进程执行
 # --------------------------------------------------------------------------

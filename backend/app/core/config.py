@@ -101,6 +101,8 @@ class Settings(BaseSettings):
     # 运行结束后清理视频生成等中间目录（build/frames/ref_frames/final_frames）的逐帧产物，
     # 避免工作区长期膨胀；设为 False 可保留中间产物用于调试
     PIAGENT_PRUNE_INTERMEDIATE_DIRS: bool = True
+    # PiAgent 工作区中间产物与临时残留文件的 TTL 兜底保留天数（默认 7 天）
+    PIAGENT_WORKSPACE_TTL_DAYS: int = 7
     
     # 外部只读数据源（ERP）连接器：供工作流 erp_read 工具节点调用
     EXTERNAL_CONNECTORS_ENABLED: bool = True
