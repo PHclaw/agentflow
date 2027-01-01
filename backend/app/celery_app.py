@@ -30,6 +30,10 @@ celery_app.conf.beat_schedule = {
         "task": "app.celery_app.generate_daily_report",
         "schedule": crontab(hour="1", minute="0"),  # 每天凌晨1点
     },
+    "cleanup-pi-workspace-ttl": {
+        "task": "app.celery_app.cleanup_pi_workspace_ttl",
+        "schedule": crontab(hour="3", minute="30"),  # 每天凌晨3点30分清理超期工作区中间残留
+    },
 }
 
 
@@ -142,4 +146,18 @@ def process_document_upload(file_path: str, kb_id: str):
         return asyncio.run(_process())
     except Exception as e:
         print(f"[Celery] Document processing error: {e}")
+        return {"error": str(e)}
+
+
+@celery_app.task
+def cleanup_pi_workspace_ttl():
+    """按 TTL 清理 PiAgent 工作区中超期的中间产物与临时残留文件（#174）。"""
+    from app.services.pi_agent import cleanup_stale_pi_workspaces
+
+    try:
+        stats = cleanup_stale_pi_workspaces()
+        print(f"[Celery] PiAgent workspace TTL cleanup: {stats}")
+        return stats
+    except Exception as e:
+        print(f"[Celery] PiAgent workspace TTL cleanup error: {e}")
         return {"error": str(e)}
