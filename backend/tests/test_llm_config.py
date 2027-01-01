@@ -102,6 +102,27 @@ class TestValidation:
             )
         assert exc.value.field == "api_key"
 
+    def test_aiapi_network_preset_validation(self):
+        result = svc.validate_payload(
+            alias="aiapi",
+            provider="aiapi-network",
+            base_url="",
+            model="deepseek-v4.1-flash",
+            api_key="k",
+        )
+        assert result["provider"] == "aiapi-network"
+        assert result["base_url"] == "https://api.aiapi.network/v1"
+
+        with pytest.raises(svc.ConfigValidationError) as exc:
+            svc.validate_payload(
+                alias="aiapi",
+                provider="aiapi-network",
+                base_url="",
+                model="deepseek-v4.1-flash",
+                api_key="",
+            )
+        assert exc.value.field == "api_key"
+
     def test_empty_model(self):
         with pytest.raises(svc.ConfigValidationError) as exc:
             svc.validate_payload(
@@ -204,6 +225,25 @@ class TestCrud:
         with pytest.raises(svc.ConfigValidationError) as exc:
             await svc.update_config(async_db, config, api_key="")
         assert exc.value.field == "api_key"
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("provider", "old_key"), [("openai", "sk-openai"), ("ollama", "")]
+    )
+    async def test_switch_to_aiapi_network_needs_its_own_key(self, async_db, provider, old_key):
+        """切换到 AI API 时不沿用旧服务商的密钥；之后的编辑照常保留它自己的密钥。"""
+        config = await make_config(async_db, provider=provider, api_key=old_key)
+        switch = {"provider": "aiapi-network", "base_url": "", "model": "deepseek-v4.1-flash"}
+
+        with pytest.raises(svc.ConfigValidationError) as exc:
+            await svc.update_config(async_db, config, **switch)
+        assert exc.value.field == "api_key"
+        assert config.provider == provider
+
+        config = await svc.update_config(async_db, config, **switch, api_key="aiapi-key")
+        config = await svc.update_config(async_db, config, provider="aiapi-network", alias="改个名")
+        assert svc.decrypt_api_key(config) == "aiapi-key"
+        assert config.base_url == "https://api.aiapi.network/v1"
 
     @pytest.mark.asyncio
     async def test_clearing_key_allowed_for_keyless_provider(self, async_db):
@@ -579,6 +619,16 @@ class TestProvidersCatalog:
         assert go_entry["base_url"] == "https://amr-link.open-design.ai/v1"
         assert go_entry["requires_key"] is True
         assert any(m["name"] == "deepseek-v4.1-flash" for m in go_entry["models"])
+
+        aiapi_entry = next(item for item in catalog if item["value"] == "aiapi-network")
+        assert aiapi_entry["label"] == "AI API (aiapi.network)"
+        assert aiapi_entry["base_url"] == "https://api.aiapi.network/v1"
+        assert aiapi_entry["requires_key"] is True
+        assert [m["name"] for m in aiapi_entry["models"]] == [
+            "deepseek-v4.1-flash",
+            "glm-5.3-flash",
+            "gpt-6.1-terra",
+        ]
 
 
 class TestSelectableModels:

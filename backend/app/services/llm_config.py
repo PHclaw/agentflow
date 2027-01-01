@@ -57,6 +57,12 @@ PROVIDER_PRESETS: dict[str, dict[str, Any]] = {
         "requires_key": True,
         "hint": "OpenDesign Go OpenAI 兼容端点",
     },
+    "aiapi-network": {
+        "label": "AI API (aiapi.network)",
+        "base_url": "https://api.aiapi.network/v1",
+        "requires_key": True,
+        "hint": "OpenAI 兼容端点，密钥在 https://aiapi.network/keys 创建",
+    },
     "ollama": {
         "label": "Ollama（本地）",
         "base_url": "http://localhost:11434/v1",
@@ -496,14 +502,18 @@ async def update_config(
 ) -> LLMProviderConfig:
     """更新配置。``api_key`` 传 None 表示保持原密钥不变，传空串表示清空。"""
     target_provider = (provider if provider is not None else config.provider) or config.provider
+    # 原密钥属于切换前的服务商：切换到 AI API 时必须填写它自己的密钥，不沿用旧密钥
+    keep_key = api_key is None and not (
+        target_provider == "aiapi-network" and config.provider != target_provider
+    )
     normalized = validate_payload(
         alias=alias if alias is not None else config.alias,
         provider=target_provider,
         base_url=base_url if base_url is not None else config.base_url,
         model=model if model is not None else config.model,
         # 保留原密钥时不做「必填」校验
-        api_key=api_key if api_key is not None else (config.api_key_enc and "keep"),
-        require_key=api_key is not None,
+        api_key=(config.api_key_enc and "keep") if keep_key else api_key,
+        require_key=not keep_key,
     )
     await _assert_alias_available(db, normalized["alias"], exclude_id=config.id)
 

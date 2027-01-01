@@ -47,6 +47,30 @@
       "description": "OpenDesign Go 默认推荐模型",
       "tags": [],
       "enabled": true
+    },
+    {
+      "name": "deepseek-v4.1-flash",
+      "display_name": "DeepSeek V4.1 Flash",
+      "provider": "aiapi-network",
+      "description": "AI API (aiapi.network) 示例模型",
+      "tags": [],
+      "enabled": true
+    },
+    {
+      "name": "glm-5.3-flash",
+      "display_name": "GLM 5.3 Flash",
+      "provider": "aiapi-network",
+      "description": "AI API (aiapi.network) 示例模型",
+      "tags": [],
+      "enabled": true
+    },
+    {
+      "name": "gpt-6.1-terra",
+      "display_name": "GPT-6.1 Terra",
+      "provider": "aiapi-network",
+      "description": "AI API (aiapi.network) 示例模型",
+      "tags": [],
+      "enabled": true
     }
   ]
 }
