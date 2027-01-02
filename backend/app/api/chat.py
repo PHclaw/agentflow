@@ -136,6 +136,27 @@ async def list_all_sessions(
     }
 
 
+@router.delete("/sessions/{session_id}")
+async def delete_session(
+    session_id: str,
+    db: AsyncSession = Depends(get_db),
+    user_id: str = Depends(get_current_user_id),
+):
+    """删除当前用户的一段对话记录，并清理该会话上的反馈。"""
+    session = await db.scalar(
+        select(ChatSession).where(
+            ChatSession.id == session_id,
+            ChatSession.user_id == user_id,
+        )
+    )
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    await db.execute(delete(ChatFeedback).where(ChatFeedback.session_id == session_id))
+    await db.delete(session)
+    await db.commit()
+    return {"ok": True, "session_id": session_id}
+
+
 # 注意：/multi-agent 必须放在 /{agent_id} 之前，否则会被匹配为 agent_id
 @router.post("/multi-agent")
 async def multi_agent_chat(
