@@ -748,6 +748,52 @@ class TestSessionList:
         assert all(s["agent_id"] == one.id for s in body["sessions"])
 
     @pytest.mark.asyncio
+    async def test_search_filters_before_paging(
+        self, async_client: AsyncClient, auth_headers: dict, async_db: AsyncSession, test_user: User
+    ):
+        await self._seed(async_db, test_user, ["a-search", "b-search"])
+
+        async def search(**params):
+            result = await async_client.get("/api/v1/chat/sessions", headers=auth_headers, params=params)
+            assert result.status_code == 200
+            return result.json()
+
+        assert await search(keyword="  ") == await search()
+        assert (await search(keyword="第 1 段"))["sessions"][0]["id"] == "sess-1"
+        assert (await search(keyword=" AGent0 "))["total"] == 1
+        assert (await search(keyword="m2"))["total"] == 0
+        assert (await search(keyword="回复", agent_id="b-search"))["total"] == 1
+        first = await search(keyword="回复", limit=1)
+        second = await search(keyword="回复", limit=1, offset=1)
+        assert first["total"] == second["total"] == 2
+        assert first["sessions"][0]["id"] != second["sessions"][0]["id"]
+
+    @pytest.mark.asyncio
+    async def test_search_finds_reply_beyond_first_hundred_but_not_another_users(
+        self, async_client: AsyncClient, auth_headers: dict, async_db: AsyncSession, test_user: User,
+        test_agent: Agent,
+    ):
+        from datetime import datetime, timedelta
+
+        now = datetime.now()
+        for i in range(102):
+            async_db.add(ChatSession(
+                id=f"history-{i}", agent_id=test_agent.id,
+                user_id=test_user.external_id if i <= 100 else "other",
+                updated_at=now - timedelta(minutes=i),
+                messages=[
+                    {"role": "user", "content": "相同标题"},
+                    {"role": "assistant", "content": "Only here" if i >= 100 else "普通回复"},
+                ],
+            ))
+        await async_db.commit()
+        result = await async_client.get(
+            "/api/v1/chat/sessions", headers=auth_headers, params={"keyword": "only HERE", "limit": 1}
+        )
+        assert result.json()["total"] == 1
+        assert result.json()["sessions"][0]["id"] == "history-100"
+
+    @pytest.mark.asyncio
     async def test_per_agent_sessions_also_carry_title(
         self, async_client: AsyncClient, auth_headers: dict, async_db: AsyncSession, test_user: User
     ):

@@ -134,6 +134,12 @@ Authorization: Bearer <token>
 
 ### 对话
 
+#### GET /chat/sessions
+
+获取当前用户的非空对话，按最近更新排序。可传 `agent_id` 限定 Agent。
+`keyword` 忽略首尾空格和大小写，匹配标题、消息正文或 Agent 名，省略或全空白时不筛选。
+返回 `sessions` 和筛选后的总数 `total`，再按 `limit`（默认 50）、`offset`（默认 0）分页。
+
 #### POST /chat/{agent_id}
 
 与 Agent 对话（整合版）

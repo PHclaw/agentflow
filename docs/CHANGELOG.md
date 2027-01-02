@@ -2,6 +2,10 @@
 
 > 本页由 README 拆分而来，内容与代码同步维护。返回 [README](../README.md)。
 
+## 未发布 — 对话记录
+
+- 支持按标题、消息内容和 Agent 名搜索全部历史对话，按匹配结果分页。
+
 ## 未发布 — PiAgent 工作区 TTL 兜底清理
 
 - 新增超期工作区残留清理：应用进程启动后每天自动清理超过 `PIAGENT_WORKSPACE_TTL_DAYS`（默认 7 天）的中间目录产物与 `.tmp/.part/.bak` 等临时文件，不依赖 Celery worker；设为 `0` 或负值关闭。

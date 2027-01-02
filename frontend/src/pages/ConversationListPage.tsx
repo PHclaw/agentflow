@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { MessageSquare, RefreshCw } from 'lucide-react'
 import { chat as chatApi, type ChatSessionItem } from '../services/api'
@@ -21,6 +21,8 @@ function relativeTime(iso: string | null): string {
   return `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
+const PAGE_SIZE = 20
+
 export default function ConversationListPage() {
   const [sessions, setSessions] = useState<ChatSessionItem[]>([])
   const [loading, setLoading] = useState(true)
@@ -28,29 +30,36 @@ export default function ConversationListPage() {
   const [keyword, setKeyword] = useState('')
   const navigate = useNavigate()
 
-  const load = useCallback(async () => {
-    setLoading(true)
-    setError('')
-    try {
-      const data = await chatApi.allSessions({ limit: 100 })
-      setSessions(data?.sessions ?? [])
-    } catch (e: any) {
-      setError(e?.message || '加载对话记录失败')
-    } finally {
-      setLoading(false)
-    }
-  }, [])
+  const [offset, setOffset] = useState(0)
+  const [total, setTotal] = useState(0)
+  const [refresh, setRefresh] = useState(0)
+  const query = keyword.trim()
 
   useEffect(() => {
-    load()
-  }, [load])
-
-  // 标题与 Agent 名都参与搜索，方便按其中任一维度找
-  const filtered = keyword.trim()
-    ? sessions.filter((s) =>
-        `${s.title}${s.agent_name}`.toLowerCase().includes(keyword.trim().toLowerCase())
-      )
-    : sessions
+    let active = true
+    setLoading(true)
+    setError('')
+    const timer = window.setTimeout(async () => {
+      try {
+        const data = await chatApi.allSessions({ limit: PAGE_SIZE, offset, keyword: query })
+        if (!active) return
+        if (offset && offset >= data.total) {
+          setOffset(0)
+          return
+        }
+        setSessions(data.sessions)
+        setTotal(data.total)
+      } catch (e) {
+        if (active) setError(e instanceof Error ? e.message : '加载对话记录失败')
+      } finally {
+        if (active) setLoading(false)
+      }
+    }, query ? 250 : 0)
+    return () => {
+      active = false
+      window.clearTimeout(timer)
+    }
+  }, [query, offset, refresh])
 
   /** 打开指定的一段对话：带 session 参数，对话页会加载它并接着聊 */
   const open = (s: ChatSessionItem) => {
@@ -63,11 +72,11 @@ export default function ConversationListPage() {
         <div>
           <h1 className="text-xl font-semibold text-slate-900 dark:text-white">对话记录</h1>
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            共 {sessions.length} 段对话，点任意一段可以接着聊
+            {loading ? '正在加载…' : error ? '加载失败' : `共 ${total} 段对话，点任意一段可以接着聊`}
           </p>
         </div>
         <button
-          onClick={load}
+          onClick={() => setRefresh((v) => v + 1)}
           title="刷新"
           className="p-2 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-900 transition-colors"
         >
@@ -77,8 +86,13 @@ export default function ConversationListPage() {
 
       <input
         value={keyword}
-        onChange={(e) => setKeyword(e.target.value)}
-        placeholder="搜索对话内容或 Agent 名称"
+        type="search"
+        aria-label="搜索对话"
+        onChange={(e) => {
+          setKeyword(e.target.value)
+          setOffset(0)
+        }}
+        placeholder="搜索标题、消息内容或 Agent 名称"
         className="w-full max-w-md px-3.5 py-2 mb-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-brand-400 dark:focus:border-brand-500 transition-colors"
       />
 
@@ -88,19 +102,19 @@ export default function ConversationListPage() {
         </div>
       )}
 
-      {!loading && filtered.length === 0 && (
+      {!loading && !error && sessions.length === 0 && (
         <div className="flex flex-col items-center justify-center py-20 text-center">
           <div className="w-14 h-14 rounded-2xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center mb-4">
             <MessageSquare className="w-6 h-6 text-slate-400" />
           </div>
           <p className="text-slate-500 dark:text-slate-400 text-sm">
-            {keyword ? '没有匹配的对话' : '还没有对话记录，去和某个 Agent 聊几句吧'}
+            {query ? '没有匹配的对话' : '还没有对话记录，去和某个 Agent 聊几句吧'}
           </p>
         </div>
       )}
 
       <div className="space-y-2">
-        {filtered.map((s) => (
+        {!loading && !error && sessions.map((s) => (
           <button
             key={s.id}
             onClick={() => open(s)}
@@ -121,6 +135,13 @@ export default function ConversationListPage() {
           </button>
         ))}
       </div>
+      {!loading && !error && total > PAGE_SIZE && (
+        <nav aria-label="对话记录分页" className="mt-5 flex items-center justify-center gap-4 text-sm text-slate-600 dark:text-slate-300">
+          <button disabled={!offset} className="p-2 disabled:opacity-40" onClick={() => setOffset(offset - PAGE_SIZE)}>上一页</button>
+          <span>第 {1 + offset / PAGE_SIZE} / {Math.ceil(total / PAGE_SIZE)} 页</span>
+          <button disabled={offset + PAGE_SIZE >= total} className="p-2 disabled:opacity-40" onClick={() => setOffset(offset + PAGE_SIZE)}>下一页</button>
+        </nav>
+      )}
     </div>
   )
 }

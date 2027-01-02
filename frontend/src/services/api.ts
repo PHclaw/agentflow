@@ -525,9 +525,10 @@ export const chat = {
     return api.get(`/chat/${agentId}/sessions`)
   },
   /** 跨 Agent 的对话记录列表；不传 agentId 就是该用户的全部会话 */
-  allSessions: (params?: { agentId?: string; limit?: number; offset?: number }) => {
+  allSessions: (params?: { agentId?: string; keyword?: string; limit?: number; offset?: number }) => {
     const q = new URLSearchParams()
     if (params?.agentId) q.set('agent_id', params.agentId)
+    if (params?.keyword) q.set('keyword', params.keyword)
     if (params?.limit) q.set('limit', String(params.limit))
     if (params?.offset) q.set('offset', String(params.offset))
     const qs = q.toString()
