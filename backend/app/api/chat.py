@@ -79,46 +79,54 @@ async def list_all_sessions(
     limit: int = 50,
     offset: int = 0,
     agent_id: Optional[str] = None,
+    keyword: Optional[str] = None,
     db: AsyncSession = Depends(get_db),
     user_id: str = Depends(get_current_user_id)
 ):
     """该用户的全部对话记录（跨 Agent），按最近更新排序。
 
-    此前只有 /{agent_id}/sessions 这个按Agent 的接口，前端也没有任何入口，
-    于是历史对话完全看不到 —— 这里补上跨 Agent 的列表。
+    在分页前匹配展示标题、消息正文或 Agent 名，不搜索消息 ID 等元数据。
     """
-    stmt = select(ChatSession).where(ChatSession.user_id == user_id)
+    stmt = (
+        select(ChatSession, Agent.name)
+        .outerjoin(Agent, ChatSession.agent_id == Agent.id)
+        .where(ChatSession.user_id == user_id)
+        .order_by(ChatSession.updated_at.desc(), ChatSession.id.desc())
+    )
     if agent_id:
         stmt = stmt.where(ChatSession.agent_id == agent_id)
-    stmt = stmt.order_by(ChatSession.updated_at.desc())
 
-    rows = (await db.execute(stmt)).scalars().all()
-
-    # 空会话（一条消息都没有）在「对话记录」里没有任何信息量，
-    # 只会随着每次「新建对话」不断堆积，把真正的对话挤下去，故不返回。
-    # 过滤放在分页之前，否则每页会少于 limit 条。
-    rows = [s for s in rows if s.messages]
-    total = len(rows)
-    page = rows[offset: offset + limit]
-
-    agent_ids = {s.agent_id for s in page}
-    names: dict = {}
-    if agent_ids:
-        name_rows = await db.execute(select(Agent.id, Agent.name).where(Agent.id.in_(agent_ids)))
-        names = {aid: name for aid, name in name_rows.all()}
+    needle = (keyword or "").strip().casefold()
+    page = []
+    total = 0
+    # 跨 SQLite / PostgreSQL 读取 JSON 正文，分批处理以免全部历史同时驻留内存。
+    rows = await db.stream(stmt.execution_options(yield_per=100))
+    async for session, name in rows:
+        if not session.messages:
+            continue
+        name = name or "（已删除的 Agent）"
+        if needle and not (
+            needle in name.casefold()
+            or needle in _session_title(session.messages).casefold()
+            or any(needle in str(m.get("content") or "").casefold() for m in session.messages)
+        ):
+            continue
+        if offset <= total < offset + limit:
+            page.append((session, name))
+        total += 1
 
     return {
         "sessions": [
             {
                 "id": s.id,
                 "agent_id": s.agent_id,
-                "agent_name": names.get(s.agent_id, "（已删除的 Agent）"),
+                "agent_name": name,
                 "title": _session_title(s.messages),
                 "message_count": len(s.messages),
                 "created_at": s.created_at.isoformat() if s.created_at else None,
                 "updated_at": s.updated_at.isoformat() if s.updated_at else None,
             }
-            for s in page
+            for s, name in page
         ],
         "total": total,
     }
