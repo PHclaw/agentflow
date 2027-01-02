@@ -298,6 +298,8 @@ class KnowledgeService:
             # 添加到向量存储。Chroma 的 add_texts 会同步调用嵌入端点，
             # 一次请求可能等几十秒；放在线程池里，避免占住事件循环。
             texts = [c.page_content for c in chunks]
+            for index, chunk in enumerate(chunks):
+                chunk.metadata["chunk_index"] = index
             metadatas = [c.metadata for c in chunks]
             await run_in_threadpool(
                 vector_store.add_texts, texts=texts, metadatas=metadatas
@@ -408,7 +410,12 @@ class KnowledgeService:
                 # 永远过不了阈值，检索基本返回空。
                 relevance = float(score)
                 if relevance >= threshold:
+                    document_id = doc.metadata.get("document_id")
+                    index = doc.metadata.get("chunk_index")
+                    # 旧索引可能没有分块序号，不能把整篇文档都算作第 0 块。
+                    chunk_id = f"{document_id}:{index}" if document_id is not None and index is not None else None
                     search_results.append({
+                        "chunk_id": chunk_id,
                         "id": f"{kb_id}_{doc.metadata.get('document_id', 'unknown')}",
                         "content": doc.page_content,
                         "chunk_index": doc.metadata.get("chunk_index", 0),
@@ -649,7 +656,7 @@ class KnowledgeService:
                 metadata = row.chunk_metadata or {}
                 if isinstance(metadata, str):
                     metadata = json.loads(metadata)
-                metadatas.append(metadata)
+                metadatas.append({**metadata, "chunk_index": row.chunk_index})
 
             await run_in_threadpool(
                 vector_store.add_texts, texts=texts, metadatas=metadatas

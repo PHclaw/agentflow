@@ -4,6 +4,7 @@
 import json
 import logging
 import uuid
+from functools import lru_cache
 from pathlib import Path
 from typing import Dict, List, Optional
 
@@ -606,6 +607,18 @@ class RerankRequest(BaseModel):
     top_n: int = 5
 
 
+@lru_cache(maxsize=1)
+def _get_reranker():
+    from langchain_community.cross_encoders import HuggingFaceCrossEncoder
+
+    return HuggingFaceCrossEncoder(model_name="BAAI/bge-reranker-base")
+
+
+def _score_pairs(query: str, results: List[dict]):
+    pairs = [(query, r.get("content", "")) for r in results]
+    return list(_get_reranker().score(pairs))
+
+
 @router.post("/rerank")
 async def rerank_results(
     data: RerankRequest,
@@ -615,15 +628,11 @@ async def rerank_results(
         return {"results": []}
 
     try:
-        from langchain_community.cross_encoders import HuggingFaceCrossEncoder
-
-        model = HuggingFaceCrossEncoder(model_name="BAAI/bge-reranker-base")
-
-        contents = [r.get("content", "") for r in data.results]
-        scores = model.predict([(data.query, c) for c in contents])
+        # 批量评估复用同一个模型，加载和推理均不阻塞事件循环。
+        scores = await run_in_threadpool(_score_pairs, data.query, data.results)
 
         # 排序
-        ranked = list(zip(data.results, scores))
+        ranked = list(zip(data.results, scores, strict=True))
         ranked.sort(key=lambda x: x[1], reverse=True)
 
         return {
