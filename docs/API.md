@@ -213,6 +213,13 @@ Authorization: Bearer <token>
 }
 ```
 
+#### POST /chat/{agent_id}/feedback
+
+仅接受当前用户在该 Agent 会话中的助手消息。使用回复或 SSE `done` 的 `message_id`、`session_id`，
+传 `rating` 为 `"up"`、`"down"` 或显式 `null`（取消），可附 `comment`（最多 2000 字符）。
+兼容仅传消息 ID 和评分的旧调用。重复提交更新同一条记录，目标不可用时返回 404。
+`GET /chat/{agent_id}/history` 中的助手消息带有 `feedback`（`"up"`、`"down"` 或 `null`），不返回评语。
+
 #### GET /chat/{agent_id}/stats
 
 获取 Agent 统计信息

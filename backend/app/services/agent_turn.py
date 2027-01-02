@@ -201,8 +201,8 @@ def append_turn(
     user_message: str,
     assistant_message: str,
     files: Optional[List[dict]] = None,
-) -> None:
-    """把一轮对话写入历史。
+) -> str:
+    """把一轮对话写入历史，返回可用于反馈的助手消息 ID。
 
     消息结构与 /chat/{agent_id}/history 返回给前端的格式保持一致，
     这样工作流对话的记录能被对话页正常回填。
@@ -232,3 +232,4 @@ def append_turn(
     # JSON 列需要整体重新赋值，SQLAlchemy 才能检测到变化
     session.messages = messages
     session.updated_at = datetime.now(timezone.utc)
+    return assistant_entry["id"]

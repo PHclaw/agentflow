@@ -1,7 +1,7 @@
 """
 Models
 """
-from app.models.agent import Agent, ChatSession, KnowledgeBase, WorkflowTemplate
+from app.models.agent import Agent, ChatFeedback, ChatSession, KnowledgeBase, WorkflowTemplate
 from app.models.document import Document, DocumentChunk
 from app.models.erp_connector import ERPConnectorConfig
 from app.models.group import AgentGroup, GroupMessage, MessageReaction, MessageRead
@@ -14,6 +14,7 @@ __all__ = [
     "User",
     "Agent",
     "ChatSession",
+    "ChatFeedback",
     "WorkflowTemplate",
     "KnowledgeBase",
     "Document",

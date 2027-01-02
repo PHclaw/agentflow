@@ -38,6 +38,8 @@ import { Modal } from '../components/ui/Modal'
 
 interface Message {
   id: string
+  feedback?: 'up' | 'down' | null
+  localOnly?: boolean
   role: 'user' | 'assistant'
   content: string
   timestamp: string
@@ -184,7 +186,7 @@ export function ChatSession({ id, skillId, onSwitchAgent }: ChatSessionProps) {
    * 模型侧也仍带着上一段的上下文。
    */
   const [startNewSession, setStartNewSession] = useState(false)
-  const [feedbackGiven, setFeedbackGiven] = useState<Record<string, string>>({})
+  const [pendingFeedback, setPendingFeedback] = useState<string | null>(null)
   const [settings, setSettings] = useState({
     model: 'gpt-4o-mini',
     temperature: 0.7,
@@ -388,12 +390,17 @@ export function ChatSession({ id, skillId, onSwitchAgent }: ChatSessionProps) {
     }
   }
 
-  const handleFeedback = async (messageId: string, rating: string) => {
+  const handleFeedback = async (message: Message, choice: 'up' | 'down') => {
+    if (!id || !conversationId || pendingFeedback) return
+    const rating = message.feedback === choice ? null : choice
+    setPendingFeedback(message.id)
     try {
-      await chatApi.feedback(id!, messageId, rating)
-      setFeedbackGiven(prev => ({ ...prev, [messageId]: rating }))
-    } catch (error) {
-      console.error('Feedback error:', error)
+      await chatApi.feedback(id, message.id, rating, conversationId)
+      setMessages(prev => prev.map(m => m.id === message.id ? { ...m, feedback: rating } : m))
+    } catch {
+      useToastStore.getState().addToast({ type: 'error', message: '反馈保存失败，请重试' })
+    } finally {
+      setPendingFeedback(null)
     }
   }
 
@@ -438,7 +445,8 @@ export function ChatSession({ id, skillId, onSwitchAgent }: ChatSessionProps) {
     message: string,
     signal: AbortSignal,
     newSession = false
-  ): Promise<{ content: string; files: PiArtifact[] }> => {
+  ): Promise<{ content: string; files: PiArtifact[]; messageId?: string; thinking?: string }> => {
+    let messageId: string | undefined
     let fullContent = ''
     let files: PiArtifact[] = []
 
@@ -449,6 +457,7 @@ export function ChatSession({ id, skillId, onSwitchAgent }: ChatSessionProps) {
         fullContent += event.content
         setStreamingContent(fullContent)
       } else if (event.type === 'done') {
+        messageId = event.message_id
         if (event.content) fullContent = event.content
         if (event.session_id) setConversationId(event.session_id)
         // 工作流里的智能体节点生成的产物要作为附件展示
@@ -459,6 +468,7 @@ export function ChatSession({ id, skillId, onSwitchAgent }: ChatSessionProps) {
     }
 
     return {
+      messageId,
       content: fullContent || '抱歉，我暂时无法回答这个问题。',
       files,
     }
@@ -466,6 +476,7 @@ export function ChatSession({ id, skillId, onSwitchAgent }: ChatSessionProps) {
 
   /** PiAgent 链路：外部 agent CLI，带思考/工具调用/产物 */
   const sendWithPi = async (message: string, signal: AbortSignal, newSession = false) => {
+    let messageId: string | undefined
     let text = ''
     let thinking = ''
     const logs: string[] = []
@@ -507,6 +518,7 @@ export function ChatSession({ id, skillId, onSwitchAgent }: ChatSessionProps) {
           setPiLive((prev) => ({ ...prev, text }))
           break
         case 'done':
+          messageId = event.message_id
           if (event.content) text = event.content
           files = event.files || []
           if (event.session_id) setConversationId(event.session_id)
@@ -517,6 +529,7 @@ export function ChatSession({ id, skillId, onSwitchAgent }: ChatSessionProps) {
     }
 
     return {
+      messageId,
       content: text || '（AI Agent 未返回内容）',
       files,
       thinking,
@@ -555,26 +568,21 @@ export function ChatSession({ id, skillId, onSwitchAgent }: ChatSessionProps) {
     abortRef.current = controller
 
     try {
-      const assistantMessage: Message = {
-        id: (Date.now() + 1).toString(),
-        role: 'assistant',
-        content: '',
-        timestamp: new Date().toISOString(),
-      }
-
       // 「新建对话」只对紧接着的这一条生效，标记用掉即清
       const newSession = startNewSession
       if (startNewSession) setStartNewSession(false)
 
-      if (effectiveEngine === 'pi') {
-        const result = await sendWithPi(outgoingText, controller.signal, newSession)
-        assistantMessage.content = result.content
-        assistantMessage.files = result.files
-        assistantMessage.thinking = result.thinking
-      } else {
-        const result = await sendWithBuiltin(outgoingText, controller.signal, newSession)
-        assistantMessage.content = result.content
-        if (result.files.length) assistantMessage.files = result.files
+      const result = effectiveEngine === 'pi'
+        ? await sendWithPi(outgoingText, controller.signal, newSession)
+        : await sendWithBuiltin(outgoingText, controller.signal, newSession)
+      const assistantMessage: Message = {
+        id: result.messageId || Date.now().toString(),
+        localOnly: !result.messageId,
+        role: 'assistant',
+        content: result.content,
+        files: result.files,
+        thinking: result.thinking,
+        timestamp: new Date().toISOString(),
       }
 
       setMessages((prev) => [...prev, assistantMessage])
@@ -587,6 +595,7 @@ export function ChatSession({ id, skillId, onSwitchAgent }: ChatSessionProps) {
           {
             id: (Date.now() + 1).toString(),
             role: 'assistant',
+            localOnly: true,
             content: error?.message || '抱歉，发生了错误。请稍后重试。',
             timestamp: new Date().toISOString(),
           },
@@ -966,11 +975,13 @@ export function ChatSession({ id, skillId, onSwitchAgent }: ChatSessionProps) {
             <RefreshCw className="w-3.5 h-3.5" />
           </button>
           <button
-            onClick={() => handleFeedback(message.id, 'up')}
+            onClick={() => handleFeedback(message, 'up')}
+            aria-pressed={message.feedback === 'up'}
+            disabled={!!pendingFeedback || message.localOnly || !conversationId}
             title="赞同"
             aria-label="赞同"
             className={`p-1.5 rounded-lg ${
-              feedbackGiven[message.id] === 'up'
+              message.feedback === 'up'
                 ? 'text-emerald-500 bg-emerald-50 dark:bg-emerald-900/20'
                 : 'hover:text-emerald-500 hover:bg-slate-100 dark:hover:bg-slate-800'
             }`}
@@ -978,11 +989,13 @@ export function ChatSession({ id, skillId, onSwitchAgent }: ChatSessionProps) {
             <ThumbsUp className="w-3.5 h-3.5" />
           </button>
           <button
-            onClick={() => handleFeedback(message.id, 'down')}
+            onClick={() => handleFeedback(message, 'down')}
+            aria-pressed={message.feedback === 'down'}
+            disabled={!!pendingFeedback || message.localOnly || !conversationId}
             title="反对"
             aria-label="反对"
             className={`p-1.5 rounded-lg ${
-              feedbackGiven[message.id] === 'down'
+              message.feedback === 'down'
                 ? 'text-red-500 bg-red-50 dark:bg-red-900/20'
                 : 'hover:text-red-500 hover:bg-slate-100 dark:hover:bg-slate-800'
             }`}

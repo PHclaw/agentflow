@@ -536,9 +536,8 @@ export const chat = {
       total: number
     }>
   },
-  feedback: (agentId: string, messageId: string, rating: string, comment?: string) => {
-    return api.post(`/chat/${agentId}/feedback`, { message_id: messageId, rating, comment })
-  },
+  feedback: (agentId: string, messageId: string, rating: 'up' | 'down' | null, sessionId: string, comment?: string) =>
+    api.post(`/chat/${agentId}/feedback`, { message_id: messageId, rating, session_id: sessionId, comment }),
   withTools: (agentId: string, message: string, sessionId?: string) => {
     return api.post(`/chat/${agentId}/with-tools`, { message, session_id: sessionId })
   },
@@ -556,6 +555,7 @@ export const chat = {
       type: string
       content?: string
       session_id?: string
+      message_id?: string
       error?: string
       files?: PiArtifact[]
     }>(
@@ -1351,6 +1351,7 @@ export interface PiStreamEvent {
   content?: string
   files?: PiArtifact[]
   session_id?: string | null
+  message_id?: string
 }
 
 /** 用户上传到 Agent 工作目录的文件 */
