@@ -93,6 +93,18 @@ class ChatSession(Base):
     updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
 
 
+class ChatFeedback(Base):
+    """同一用户在一条助手消息上最多有一条反馈。"""
+    __tablename__ = "chat_feedback"
+
+    session_id = Column(String(36), ForeignKey("chat_sessions.id", ondelete="CASCADE"), primary_key=True)
+    user_id = Column(String(36), primary_key=True)
+    message_id = Column(String(36), primary_key=True)
+    rating = Column(String(4), nullable=False)
+    comment = Column(Text)
+    created_at = Column(DateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
+
+
 class KnowledgeBase(Base):
     """知识库"""
     __tablename__ = "knowledge_bases"

@@ -5,16 +5,18 @@
 """
 import asyncio
 import json
-from typing import List, Optional
+from typing import List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
-from sqlalchemy import func, select
+from pydantic import BaseModel, Field
+from sqlalchemy import delete, func, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..core.database import get_db
-from ..models.agent import Agent, ChatSession
+from ..models.agent import Agent, ChatFeedback, ChatSession
 from ..models.subscription import Subscription
 from ..services.agent_turn import (
     agent_has_workflow,
@@ -42,6 +44,7 @@ class ChatRequest(BaseModel):
 class ChatResponse(BaseModel):
     response: str
     session_id: str
+    message_id: str
     stats: Optional[dict] = None
     #: 工作区新生成的产物，供前端渲染成可下载附件
     files: List[dict] = []
@@ -54,9 +57,10 @@ class MultiAgentRequest(BaseModel):
 
 
 class FeedbackRequest(BaseModel):
-    message_id: str
-    rating: str  # "up" or "down"
-    comment: Optional[str] = None
+    message_id: str = Field(min_length=1, max_length=36)
+    session_id: Optional[str] = None
+    rating: Optional[Literal["up", "down"]] = Field(...)  # 显式 null 取消
+    comment: Optional[str] = Field(default=None, max_length=2000)
 
 
 def _session_title(messages: Optional[list], limit: int = 40) -> str:
@@ -189,7 +193,7 @@ async def _run_workflow_chat(
 
                 turn = await run_workflow_turn(agent, data.message, db)
 
-                append_turn(session, data.message, turn.content, turn.files)
+                message_id = append_turn(session, data.message, turn.content, turn.files)
                 agent.message_count = (agent.message_count or 0) + 1
                 # 跑完再计数：这一轮模型已经真的花过钱了
                 await consume_chat(db, sub, agent)
@@ -203,7 +207,7 @@ async def _run_workflow_chat(
 
                 # files 必须带上：智能体节点生成的工作区产物要能作为附件下载，
                 # 否则用户只会看到「已生成 xxx.md」却找不到文件
-                yield f"data: {json.dumps({'type': 'done', 'content': turn.content, 'session_id': session.id, 'files': turn.files}, ensure_ascii=False)}\n\n"
+                yield f"data: {json.dumps({'type': 'done', 'content': turn.content, 'session_id': session.id, 'message_id': message_id, 'files': turn.files}, ensure_ascii=False)}\n\n"
 
             except Exception as e:
                 yield f"data: {json.dumps({'type': 'error', 'error': humanize_llm_error(e)}, ensure_ascii=False)}\n\n"
@@ -218,13 +222,14 @@ async def _run_workflow_chat(
         session = await load_or_create_session(db, agent.id, user_id, data.session_id, data.new_session)
         turn = await run_workflow_turn(agent, data.message, db)
 
-        append_turn(session, data.message, turn.content, turn.files)
+        message_id = append_turn(session, data.message, turn.content, turn.files)
         agent.message_count = (agent.message_count or 0) + 1
         await consume_chat(db, sub, agent)
         await db.commit()
 
         return ChatResponse(
             response=turn.content,
+            message_id=message_id,
             session_id=session.id,
             files=turn.files,
             stats={"engine": "workflow", "failed_nodes": turn.failed_nodes},
@@ -317,6 +322,7 @@ async def chat(
                 # 保存记忆
                 await memory.add_message("user", data.message)
                 await memory.add_message("assistant", full_response)
+                message_id = append_turn(runtime.session, data.message, full_response)
 
                 # 更新统计
                 runtime.agent.message_count = (runtime.agent.message_count or 0) + 1
@@ -326,7 +332,7 @@ async def chat(
                 await db.commit()
 
                 # 发送完成
-                yield f"data: {json.dumps({'type': 'done', 'content': full_response, 'session_id': runtime.session.id})}\n\n"
+                yield f"data: {json.dumps({'type': 'done', 'content': full_response, 'session_id': runtime.session.id, 'message_id': message_id})}\n\n"
 
             except Exception as e:
                 # 界面会原样展示这个字符串，必须翻译成用户能行动的中文提示
@@ -355,12 +361,14 @@ async def chat(
         )
 
         stats = await runtime.get_stats()
+        message_id = append_turn(runtime.session, data.message, response)
 
         await consume_chat(db, sub, agent)
         await db.commit()
 
         return ChatResponse(
             response=response,
+            message_id=message_id,
             session_id=runtime.session.id,
             stats=stats,
         )
@@ -405,12 +413,14 @@ async def chat_with_tools(
         )
 
         stats = await runtime.get_stats()
+        message_id = append_turn(runtime.session, data.message, response)
 
         await consume_chat(db, sub, None)
         await db.commit()
 
         return ChatResponse(
             response=response,
+            message_id=message_id,
             session_id=runtime.session.id,
             stats=stats,
         )
@@ -438,49 +448,38 @@ async def get_chat_history(
     if not agent:
         raise HTTPException(status_code=404, detail="Agent not found")
 
+    stmt = select(ChatSession).where(
+        ChatSession.agent_id == agent_id,
+        ChatSession.user_id == user_id,
+    )
     if session_id:
-        # 获取特定会话的历史
-        stmt = select(ChatSession).where(
-            ChatSession.id == session_id,
-            ChatSession.agent_id == agent_id,
-            ChatSession.user_id == user_id,
-        )
-        result = await db.execute(stmt)
-        session = result.scalar_one_or_none()
-
-        if not session:
-            raise HTTPException(status_code=404, detail="Session not found")
-
-        return {
-            "session_id": session.id,
-            "agent_id": agent_id,
-            "messages": session.messages or [],
-            "created_at": session.created_at.isoformat() if session.created_at else None,
-            "updated_at": session.updated_at.isoformat() if session.updated_at else None,
-        }
+        stmt = stmt.where(ChatSession.id == session_id)
     else:
-        # 获取最新会话的历史
-        stmt = select(ChatSession).where(
-            ChatSession.agent_id == agent_id,
-            ChatSession.user_id == user_id,
-        ).order_by(ChatSession.updated_at.desc()).limit(1)
-        result = await db.execute(stmt)
-        session = result.scalar_one_or_none()
+        stmt = stmt.order_by(ChatSession.updated_at.desc()).limit(1)
+    session = (await db.execute(stmt)).scalar_one_or_none()
+    if not session:
+        if session_id:
+            raise HTTPException(status_code=404, detail="Session not found")
+        return {"session_id": None, "agent_id": agent_id, "messages": []}
 
-        if not session:
-            return {
-                "session_id": None,
-                "agent_id": agent_id,
-                "messages": [],
-            }
-
-        return {
-            "session_id": session.id,
-            "agent_id": agent_id,
-            "messages": (session.messages or [])[-limit:],
-            "created_at": session.created_at.isoformat() if session.created_at else None,
-            "updated_at": session.updated_at.isoformat() if session.updated_at else None,
-        }
+    messages = session.messages or []
+    if not session_id:
+        messages = messages[-limit:]
+    ratings = dict((await db.execute(
+        select(ChatFeedback.message_id, ChatFeedback.rating).where(
+            ChatFeedback.session_id == session.id, ChatFeedback.user_id == user_id,
+        )
+    )).all())
+    return {
+        "session_id": session.id,
+        "agent_id": agent_id,
+        "messages": [
+            {**m, "feedback": ratings.get(m.get("id"))} if m.get("role") == "assistant" else m
+            for m in messages
+        ],
+        "created_at": session.created_at.isoformat() if session.created_at else None,
+        "updated_at": session.updated_at.isoformat() if session.updated_at else None,
+    }
 
 
 @router.get("/{agent_id}/sessions")
@@ -537,7 +536,30 @@ async def submit_feedback(
     user_id: str = Depends(get_current_user_id)
 ):
     """提交对话反馈（点赞/点踩）"""
-    # 目前简单记录，后续可扩展为独立表
+    # 旧客户端只传消息 ID；新客户端同时传会话 ID，避免扫描该 Agent 的全部历史。
+    stmt = select(ChatSession).where(ChatSession.user_id == user_id, ChatSession.agent_id == agent_id)
+    if data.session_id:
+        stmt = stmt.where(ChatSession.id == data.session_id)
+    sessions = await db.scalars(stmt)
+    session = next((
+        s for s in sessions
+        if any(m.get("id") == data.message_id and m.get("role") == "assistant" for m in s.messages or [])
+    ), None)
+    if not session:
+        raise HTTPException(status_code=404, detail="Message not found")
+
+    key = {"session_id": session.id, "user_id": user_id, "message_id": data.message_id}
+    if data.rating is None:
+        await db.execute(delete(ChatFeedback).filter_by(**key))
+    else:
+        # 原子写入，重复提交或切换赞踩均保留第一次反馈的创建时间。
+        insert = pg_insert if db.get_bind().dialect.name == "postgresql" else sqlite_insert
+        values = {"rating": data.rating, "comment": data.comment}
+        await db.execute(
+            insert(ChatFeedback).values(**key, **values)
+            .on_conflict_do_update(index_elements=list(key), set_=values)
+        )
+    await db.commit()
     return {
         "status": "success",
         "message_id": data.message_id,

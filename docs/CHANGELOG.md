@@ -7,6 +7,10 @@
 - 新增超期工作区残留清理：应用进程启动后每天自动清理超过 `PIAGENT_WORKSPACE_TTL_DAYS`（默认 7 天）的中间目录产物与 `.tmp/.part/.bak` 等临时文件，不依赖 Celery worker；设为 `0` 或负值关闭。
 - 同时注册 Celery Beat 任务 `cleanup-pi-workspace-ttl`，供启用 Celery 的部署使用。
 
+## 未发布 — 对话反馈
+
+- 对话点赞、点踩可修改、取消并在刷新后恢复。使用迁移的部署需执行 `alembic upgrade head` 创建反馈表。
+
 ## 未发布 — 模型配置：新增 AI API (aiapi.network) 预设
 
 - 「设置 → 模型配置」新增可选厂商 `aiapi-network`（OpenAI 兼容端点 `https://api.aiapi.network/v1`），附三个建议模型；默认厂商与已有配置不变。

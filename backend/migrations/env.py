@@ -15,14 +15,17 @@ from alembic import context
 from sqlalchemy import pool
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
-import app.models  # noqa: F401  确保所有模型注册到 Base.metadata
 from app.core.base import Base
 from app.core.config import settings
+
+# isort: split
+# 先初始化 core，避免 models.agent 加载到一半时被 core.seed 反向导入。
+import app.models  # noqa: F401  确保所有模型注册到 Base.metadata
 
 config = context.config
 
 # 连接串以 settings 为准
-config.set_main_option("sqlalchemy.url", settings.DATABASE_URL)
+config.set_main_option("sqlalchemy.url", settings.DATABASE_URL.replace("%", "%%"))
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)

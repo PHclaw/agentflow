@@ -1,6 +1,8 @@
 """
 测试 chat API
 """
+import json
+
 import pytest
 from unittest.mock import AsyncMock, patch, MagicMock
 from uuid import uuid4
@@ -11,6 +13,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.user import User
 from app.models.agent import Agent, ChatSession
+
+
+def _done(response):
+    events = (json.loads(line[6:]) for line in response.text.splitlines() if line.startswith("data: "))
+    return next(event for event in events if event["type"] == "done")
 
 
 class TestChatAPI:
@@ -379,6 +386,8 @@ class TestWorkflowBackedChat:
         assert '"type": "chunk"' in text
         assert '"type": "done"' in text
         assert "流式回复内容" in text
+        history = await async_client.get(f"/api/v1/chat/{agent.id}/history", headers=auth_headers)
+        assert _done(response)["message_id"] == history.json()["messages"][-1]["id"]
 
     @pytest.mark.asyncio
     async def test_generated_files_are_returned_as_attachments(
@@ -567,6 +576,8 @@ class TestPiChatPersistence:
         assert [m["role"] for m in body["messages"]] == ["user", "assistant", "user", "assistant"]
         assert body["messages"][0]["content"] == "帮我整理一份会议纪要"
         assert body["messages"][1]["content"] == "好的，已收到"
+        assert _done(first)["message_id"] == body["messages"][1]["id"]
+        assert _done(second)["message_id"] == body["messages"][3]["id"]
         assert body["messages"][1]["files"][0]["name"] == "纪要.md"
         # 会话 id 要回传给前端，否则刷新后接不上
         assert body["session_id"] == seen_session_ids[0]

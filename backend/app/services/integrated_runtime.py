@@ -316,7 +316,11 @@ class IntegratedAgentRuntime:
         """加载或创建会话"""
         if session_id:
             result = await self.db.execute(
-                select(ChatSession).where(ChatSession.id == session_id)
+                select(ChatSession).where(
+                    ChatSession.id == session_id,
+                    ChatSession.agent_id == self.agent_id,
+                    ChatSession.user_id == self.user_id,
+                )
             )
             self.session = result.scalar_one_or_none()
         

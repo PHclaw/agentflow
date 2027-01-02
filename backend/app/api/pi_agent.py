@@ -76,15 +76,16 @@ async def _persist_turn(
     user_message: str,
     assistant_message: str,
     files: Optional[list[dict[str, Any]]] = None,
-) -> None:
+) -> str:
     """把这一轮对话写进会话历史。
 
     pi 链路此前完全不落库，刷新页面就没了，也没法回来接着聊。
     消息结构与 /chat/{agent_id}/history 返回给前端的格式保持一致，
     对话页回填时不需要额外适配。
     """
-    append_turn(session, user_message, assistant_message, files)
+    message_id = append_turn(session, user_message, assistant_message, files)
     await db.commit()
+    return message_id
 
 
 def _list_available_skills() -> list[str]:
@@ -150,7 +151,7 @@ async def pi_run(
         # 外部进程失败不扣额度：用户没拿到回复，不该消耗次数
         return {"success": False, "error": result["error"], "content": "", "files": []}
 
-    await _persist_turn(db, session, data.message, result["content"], result["files"])
+    message_id = await _persist_turn(db, session, data.message, result["content"], result["files"])
 
     await consume_chat(db, sub, ctx)
     await db.commit()
@@ -160,6 +161,7 @@ async def pi_run(
         "error": None,
         "content": result["content"],
         "files": result["files"],
+        "message_id": message_id,
         "session_id": session.id,
     }
 
@@ -189,9 +191,6 @@ async def pi_stream(
     await db.commit()
 
     async def event_generator():
-        # 流式过程中无法边跑边落库（回复还没成型），因此在收到 done 后一次性写入
-        final_text = ""
-        final_files: list[dict[str, Any]] = []
         try:
             async for event in pi_agent_runner.stream(
                 message=data.message,
@@ -202,17 +201,15 @@ async def pi_stream(
                 timeout=data.timeout,
             ):
                 if event.get("type") == "done":
-                    final_text = event.get("content") or ""
-                    final_files = event.get("files") or []
-                    # 让前端知道该用哪个会话继续（也用于刷新后恢复）
+                    # 先落库再发 done，避免用户立即反馈时还找不到该消息。
                     event = {**event, "session_id": session.id}
+                    if event.get("content") or event.get("files"):
+                        event["message_id"] = await _persist_turn(
+                            db, session, data.message, event.get("content") or "", event.get("files") or []
+                        )
+                        await consume_chat(db, sub, ctx)
+                        await db.commit()
                 yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
-
-            if final_text:
-                await _persist_turn(db, session, data.message, final_text, final_files)
-                # 用量累加在落库之后：中途异常、没产出回复的那一轮不计费
-                await consume_chat(db, sub, ctx)
-                await db.commit()
         except Exception as exc:  # noqa: BLE001 - 保证流以 error 事件收尾
             # 异常原文不回给前端：这里会原样显示在对话气泡里，
             # 可能带工作区路径与内部依赖信息。只给 trace id
