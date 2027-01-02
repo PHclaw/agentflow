@@ -539,6 +539,8 @@ export const chat = {
   },
   feedback: (agentId: string, messageId: string, rating: 'up' | 'down' | null, sessionId: string, comment?: string) =>
     api.post(`/chat/${agentId}/feedback`, { message_id: messageId, rating, session_id: sessionId, comment }),
+  deleteSession: (sessionId: string) =>
+    api.delete(`/chat/sessions/${sessionId}`) as Promise<{ ok: boolean; session_id: string }>,
   withTools: (agentId: string, message: string, sessionId?: string) => {
     return api.post(`/chat/${agentId}/with-tools`, { message, session_id: sessionId })
   },

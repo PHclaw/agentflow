@@ -140,6 +140,10 @@ Authorization: Bearer <token>
 `keyword` 忽略首尾空格和大小写，匹配标题、消息正文或 Agent 名，省略或全空白时不筛选。
 返回 `sessions` 和筛选后的总数 `total`，再按 `limit`（默认 50）、`offset`（默认 0）分页。
 
+#### DELETE /chat/sessions/{session_id}
+
+删除当前用户的一段对话记录，并一并清理该会话上的反馈。别人的或不存在的会话返回 404；成功后返回 `{"ok": true, "session_id": "..."}`。
+
 #### POST /chat/{agent_id}
 
 与 Agent 对话（整合版）
