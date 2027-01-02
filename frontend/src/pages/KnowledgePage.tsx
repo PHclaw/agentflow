@@ -23,6 +23,7 @@ import {
   FolderOpen,
 } from 'lucide-react'
 import { api, knowledge } from '../services/api'
+import RetrievalTest from '../components/knowledge/RetrievalTest'
 import { downloadBlob } from '../lib/download'
 import { Button } from '../components/ui/Button'
 import { Input } from '../components/ui/Input'
@@ -69,28 +70,6 @@ export default function KnowledgePage() {
   /** 上传失败原因（后端返回的可读提示），空串表示没有失败 */
   const [uploadMessage, setUploadMessage] = useState('')
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid')
-  /** 语义检索 */
-  const [semanticQuery, setSemanticQuery] = useState('')
-  const [searchResults, setSearchResults] = useState<any[]>([])
-  const [searching, setSearching] = useState(false)
-  const [searchError, setSearchError] = useState('')
-  const [searchedOnce, setSearchedOnce] = useState(false)
-
-  const handleSemanticSearch = async () => {
-    if (!selectedKB || !semanticQuery.trim()) return
-    setSearching(true)
-    setSearchError('')
-    try {
-      const data = await knowledge.search(semanticQuery.trim(), [selectedKB.id], 5)
-      setSearchResults(data?.results ?? [])
-      setSearchedOnce(true)
-    } catch (err: any) {
-      setSearchResults([])
-      setSearchError(err?.message || '检索失败')
-    } finally {
-      setSearching(false)
-    }
-  }
 
   useEffect(() => {
     loadKnowledgeBases()
@@ -429,58 +408,7 @@ export default function KnowledgePage() {
                 </div>
               </Card>
 
-              {/* 语义检索：后端 /search 一直存在但前端从未调用过 */}
-              <Card className="p-4">
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={semanticQuery}
-                    onChange={(e) => setSemanticQuery(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') handleSemanticSearch()
-                    }}
-                    placeholder={`在「${selectedKB.name}」里检索内容…`}
-                    className="flex-1 px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-brand-400 transition-colors"
-                  />
-                  <Button
-                    size="sm"
-                    onClick={handleSemanticSearch}
-                    disabled={searching || !semanticQuery.trim()}
-                    leftIcon={searching ? undefined : <Search className="w-4 h-4" />}
-                  >
-                    {searching ? '检索中' : '检索'}
-                  </Button>
-                </div>
-
-                {searchError && (
-                  <p className="mt-3 px-3 py-2 rounded-lg bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 text-xs text-red-600 dark:text-red-400">
-                    {searchError}
-                  </p>
-                )}
-
-                {searchResults.length > 0 && (
-                  <div className="mt-3 space-y-2">
-                    {searchResults.map((r, i) => (
-                      <div
-                        key={i}
-                        className="px-3 py-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700"
-                      >
-                        <p className="text-sm text-slate-800 dark:text-slate-200 whitespace-pre-wrap break-words">
-                          {r.content}
-                        </p>
-                        <p className="mt-1.5 text-xs text-slate-400 flex items-center gap-2">
-                          <span className="truncate">{r.filename}</span>
-                          <span>· 相关度 {(r.score * 100).toFixed(0)}%</span>
-                        </p>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {searchResults.length === 0 && searchedOnce && !searchError && (
-                  <p className="mt-3 text-xs text-slate-400">没有找到相关内容</p>
-                )}
-              </Card>
+              <RetrievalTest key={selectedKB.id} kbId={selectedKB.id} />
 
               {/* Documents */}
               {documents.length === 0 ? (

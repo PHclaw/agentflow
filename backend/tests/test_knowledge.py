@@ -282,8 +282,8 @@ class TestKnowledgeAPI:
                 from langchain_core.documents import Document as LCDoc
 
                 return [
-                    (LCDoc(page_content="最相关", metadata={"source": "a.md"}), 0.95),
-                    (LCDoc(page_content="一般", metadata={"source": "a.md"}), 0.72),
+                    (LCDoc(page_content="最相关", metadata={"document_id": 7, "chunk_index": 0}), 0.95),
+                    (LCDoc(page_content="一般", metadata={"document_id": 7, "chunk_index": 1}), 0.72),
                     (LCDoc(page_content="不相关", metadata={"source": "a.md"}), 0.31),
                 ]
 
@@ -298,6 +298,7 @@ class TestKnowledgeAPI:
 
         assert [r["content"] for r in results] == ["最相关", "一般"]
         assert results[0]["score"] == pytest.approx(0.95)
+        assert [r["chunk_id"] for r in results] == ["7:0", "7:1"]
 
     @pytest.mark.asyncio
     async def test_unauthorized_access(

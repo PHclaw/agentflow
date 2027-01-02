@@ -830,6 +830,8 @@ export const knowledge = {
   search: (query: string, kbIds?: string[], topK?: number) => {
     return api.post('/knowledge/search', { query, kb_ids: kbIds, top_k: topK || 5 })
   },
+  rerank: (query: string, results: object[], topN: number) =>
+    api.post('/knowledge/rerank', { query, results, top_n: topN }),
   getContext: (query: string, kbIds?: string[]) => {
     return api.post('/knowledge/context', { query, kb_ids: kbIds })
   },

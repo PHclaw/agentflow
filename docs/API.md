@@ -440,13 +440,14 @@ while (true) {
 **Request:** `multipart/form-data`
 - `file`: 文档文件（PDF、TXT、MD、DOCX）
 
-#### POST /knowledge/{kb_id}/search
+#### POST /knowledge/search
 
 搜索知识库
 
 **Request:**
 ```json
 {
+  "kb_ids": ["kb-id"],
   "query": "What is the company policy?",
   "top_k": 5
 }
@@ -457,6 +458,7 @@ while (true) {
 {
   "results": [
     {
+      "chunk_id": "7:0",
       "content": "The company policy states...",
       "score": 0.85,
       "metadata": {
@@ -467,6 +469,28 @@ while (true) {
   ]
 }
 ```
+
+片段标识 `chunk_id` 由文档 ID 和从 0 开始的分块序号组成。旧索引缺少分块序号时返回 `null`，重建索引后再做片段标注。
+
+#### POST /knowledge/rerank
+
+传入 `query`、同一次检索得到的 `results` 和 `top_n`。返回的片段保留原字段，并按 `rerank_score` 降序排列。模型不可用时返回原顺序，带 `fallback: true`。
+
+#### 知识库页面的检索测试
+
+选择知识库后，可单条检索或上传 JSON 数组批量评估（最多 50 题、1 MB）。问答集在浏览器中解析，只有问题和检索候选会发往现有接口。导出的 JSON 包含题目、候选原文、分数、名次和汇总，注意保管。
+
+```json
+[
+  {"question": "开放时间？", "answer": "上午九点"},
+  {"question": "如何预约？", "relevant_chunk_ids": ["7:0", "7:2"]}
+]
+```
+
+- 勾选对比后，从同一批最多 2K 个候选中分别取重排前后的前 K 个。
+- Recall@K 是每题命中的不同标注片段数除以该题标注总数，再逐题取平均。前 K 条有缺失 ID 时该题不计此项。
+- 文本命中率统计包含连续参考答案的题目比例，忽略大小写并合并连续空白。两类标注可同时提供。
+- 无匹配按 0 分，检索失败不参与均值。重排失败保留原始成绩，配对对比只统计两边都有成绩的题。
 
 ---
 
