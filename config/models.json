@@ -71,6 +71,30 @@
       "description": "AI API (aiapi.network) 示例模型",
       "tags": [],
       "enabled": true
+    },
+    {
+      "name": "deepseek/deepseek-v4.1-flash",
+      "display_name": "DeepSeek V4.1 Flash",
+      "provider": "martllm",
+      "description": "MartLLM 示例模型",
+      "tags": [],
+      "enabled": true
+    },
+    {
+      "name": "z-ai/glm-5.3-flash",
+      "display_name": "GLM 5.3 Flash",
+      "provider": "martllm",
+      "description": "MartLLM 示例模型",
+      "tags": [],
+      "enabled": true
+    },
+    {
+      "name": "moonshotai/kimi-k3",
+      "display_name": "Kimi K3",
+      "provider": "martllm",
+      "description": "MartLLM 示例模型",
+      "tags": [],
+      "enabled": true
     }
   ]
 }

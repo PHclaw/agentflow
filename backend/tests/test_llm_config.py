@@ -123,6 +123,27 @@ class TestValidation:
             )
         assert exc.value.field == "api_key"
 
+    def test_martllm_preset_validation(self):
+        result = svc.validate_payload(
+            alias="martllm",
+            provider="martllm",
+            base_url="",
+            model="deepseek/deepseek-v4.1-flash",
+            api_key="k",
+        )
+        assert result["provider"] == "martllm"
+        assert result["base_url"] == "https://api.martllm.com/v1"
+
+        with pytest.raises(svc.ConfigValidationError) as exc:
+            svc.validate_payload(
+                alias="martllm",
+                provider="martllm",
+                base_url="",
+                model="deepseek/deepseek-v4.1-flash",
+                api_key="",
+            )
+        assert exc.value.field == "api_key"
+
     def test_empty_model(self):
         with pytest.raises(svc.ConfigValidationError) as exc:
             svc.validate_payload(
@@ -244,6 +265,25 @@ class TestCrud:
         config = await svc.update_config(async_db, config, provider="aiapi-network", alias="改个名")
         assert svc.decrypt_api_key(config) == "aiapi-key"
         assert config.base_url == "https://api.aiapi.network/v1"
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("provider", "old_key"), [("openai", "sk-openai"), ("aiapi-network", "aiapi-key"), ("ollama", "")]
+    )
+    async def test_switch_to_martllm_needs_its_own_key(self, async_db, provider, old_key):
+        """切换到 MartLLM 时不沿用旧服务商的密钥；之后的编辑照常保留它自己的密钥。"""
+        config = await make_config(async_db, provider=provider, api_key=old_key)
+        switch = {"provider": "martllm", "base_url": "", "model": "deepseek/deepseek-v4.1-flash"}
+
+        with pytest.raises(svc.ConfigValidationError) as exc:
+            await svc.update_config(async_db, config, **switch)
+        assert exc.value.field == "api_key"
+        assert config.provider == provider
+
+        config = await svc.update_config(async_db, config, **switch, api_key="martllm-key")
+        config = await svc.update_config(async_db, config, provider="martllm", alias="改个名")
+        assert svc.decrypt_api_key(config) == "martllm-key"
+        assert config.base_url == "https://api.martllm.com/v1"
 
     @pytest.mark.asyncio
     async def test_clearing_key_allowed_for_keyless_provider(self, async_db):
@@ -628,6 +668,16 @@ class TestProvidersCatalog:
             "deepseek-v4.1-flash",
             "glm-5.3-flash",
             "gpt-6.1-terra",
+        ]
+
+        martllm_entry = next(item for item in catalog if item["value"] == "martllm")
+        assert martllm_entry["label"] == "MartLLM"
+        assert martllm_entry["base_url"] == "https://api.martllm.com/v1"
+        assert martllm_entry["requires_key"] is True
+        assert [m["name"] for m in martllm_entry["models"]] == [
+            "deepseek/deepseek-v4.1-flash",
+            "z-ai/glm-5.3-flash",
+            "moonshotai/kimi-k3",
         ]
 
 

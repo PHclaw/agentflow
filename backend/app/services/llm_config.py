@@ -63,6 +63,12 @@ PROVIDER_PRESETS: dict[str, dict[str, Any]] = {
         "requires_key": True,
         "hint": "OpenAI 兼容端点，密钥在 https://aiapi.network/keys 创建",
     },
+    "martllm": {
+        "label": "MartLLM",
+        "base_url": "https://api.martllm.com/v1",
+        "requires_key": True,
+        "hint": "OpenAI 兼容端点，密钥在 https://martllm.com/dashboard/keys 创建",
+    },
     "ollama": {
         "label": "Ollama（本地）",
         "base_url": "http://localhost:11434/v1",
@@ -502,9 +508,9 @@ async def update_config(
 ) -> LLMProviderConfig:
     """更新配置。``api_key`` 传 None 表示保持原密钥不变，传空串表示清空。"""
     target_provider = (provider if provider is not None else config.provider) or config.provider
-    # 原密钥属于切换前的服务商：切换到 AI API 时必须填写它自己的密钥，不沿用旧密钥
+    # 原密钥属于切换前的服务商：切换到 AI API / MartLLM 时必须填写它自己的密钥，不沿用旧密钥
     keep_key = api_key is None and not (
-        target_provider == "aiapi-network" and config.provider != target_provider
+        target_provider in ("aiapi-network", "martllm") and config.provider != target_provider
     )
     normalized = validate_payload(
         alias=alias if alias is not None else config.alias,

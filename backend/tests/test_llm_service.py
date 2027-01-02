@@ -98,6 +98,40 @@ class TestModelFollowsActiveConfig:
         assert seen[0].headers["authorization"] == "Bearer test-key"
         assert json.loads(seen[0].content)["model"] == "deepseek-v4.1-flash"
 
+    @pytest.mark.asyncio
+    async def test_martllm_config_reaches_request(self, monkeypatch):
+        """MartLLM 预设：保存的端点、密钥与模型名原样进入真实请求。"""
+        from app.services.llm_config import PROVIDER_PRESETS
+
+        monkeypatch.delenv("OPENAI_CUSTOM_HEADERS", raising=False)
+        monkeypatch.setattr(
+            "app.services.llm_config.get_active",
+            lambda: _active(
+                provider="martllm",
+                base_url=PROVIDER_PRESETS["martllm"]["base_url"],
+                api_key="test-key",
+                model="deepseek/deepseek-v4.1-flash",
+            ),
+        )
+        seen: list[httpx.Request] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen.append(request)
+            message = {"role": "assistant", "content": "ok"}
+            return httpx.Response(200, json={
+                "id": "1", "object": "chat.completion", "created": 0, "model": "m",
+                "choices": [{"index": 0, "finish_reason": "stop", "message": message}],
+            })
+
+        svc = LLMService()
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http_client:
+            svc._client = svc._get_client().with_options(http_client=http_client)
+            assert await svc.chat([{"role": "user", "content": "hi"}]) == "ok"
+
+        assert str(seen[0].url) == "https://api.martllm.com/v1/chat/completions"
+        assert seen[0].headers["authorization"] == "Bearer test-key"
+        assert json.loads(seen[0].content)["model"] == "deepseek/deepseek-v4.1-flash"
+
     def test_env_snapshot_model_is_not_trusted(self, monkeypatch):
         """source 不是 database 的快照没有真实模型名，不该被采信。
 
